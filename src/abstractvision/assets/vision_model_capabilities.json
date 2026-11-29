@@ -778,7 +778,66 @@
           },
           "requires": {
             "backend": "mlx-gen",
-            "min_runtime_version": "0.18.7"
+            "min_runtime_version": "0.40.4"
+          }
+        }
+      }
+    },
+    "prism-ml/bonsai-image-binary-4B-mlx-1bit": {
+      "provider": "huggingface",
+      "license": "apache-2.0",
+      "notes": "Bonsai Image binary 1-bit Apple Silicon checkpoint. This is a pre-packed MLX artifact, not an AbstractFramework q4/q8 prepared folder; MLX-Gen runs it directly for text-to-image with 4-step FlowMatch Euler, fixed guidance 1.0, and no negative prompt.",
+      "downloads": [
+        {
+          "key": "bonsai-image-binary",
+          "engine": "mlx-gen",
+          "target": "mlx",
+          "bits": 1,
+          "repo_id": "prism-ml/bonsai-image-binary-4B-mlx-1bit",
+          "source": "official",
+          "notes": "Official Prism ML pre-packed binary 1-bit MLX checkpoint consumed directly by MLX-Gen. Use download/generate; do not run q4/q8 prepare."
+        }
+      ],
+      "tasks": {
+        "text_to_image": {
+          "inputs": [
+            "text"
+          ],
+          "outputs": [
+            "image"
+          ],
+          "params": {
+            "prompt": {
+              "required": true
+            },
+            "negative_prompt": {
+              "required": false,
+              "supported": false
+            },
+            "width": {
+              "required": false,
+              "default": 1024
+            },
+            "height": {
+              "required": false,
+              "default": 1024
+            },
+            "steps": {
+              "required": false,
+              "default": 4
+            },
+            "guidance_scale": {
+              "required": false,
+              "default": 1.0,
+              "const": 1.0
+            },
+            "seed": {
+              "required": false
+            }
+          },
+          "requires": {
+            "backend": "mlx-gen",
+            "min_runtime_version": "0.40.4"
           }
         }
       }

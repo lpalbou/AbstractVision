@@ -1069,7 +1069,7 @@ def _cmd_model_catalog(args: argparse.Namespace) -> int:
                 or (
                     p.target == "mlx"
                     and p.engine in {"mflux", "mlx-gen"}
-                    and p.quantization_bits in {2, 4, 8}
+                    and p.quantization_bits in {1, 2, 4, 8}
                 )
             ]
             if quantized:
@@ -3582,7 +3582,7 @@ def build_parser() -> argparse.ArgumentParser:
     dl.add_argument(
         "--bits",
         type=int,
-        choices=[2, 4, 8, 16],
+        choices=[1, 2, 4, 8, 16],
         default=None,
         help=(
             "Select a package of this width, in any target of this host (e.g. `download MiniMaxAI/MiniMax-H3 "
@@ -3751,7 +3751,7 @@ def build_parser() -> argparse.ArgumentParser:
         ap.add_argument(
             "--mflux-base-model",
             default=_env("ABSTRACTVISION_MFLUX_BASE_MODEL"),
-            help="Optional MLX-Gen base family for local paths or custom repos: flux2-klein-4b, flux2-klein-9b, flux2-klein-base-4b, flux2-klein-base-9b, bonsai-image-ternary, z-image, z-image-turbo, qwen-image/qwen-image-2512, qwen-image-edit-2511, ernie-image-turbo, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, seedvr2-3b/seedvr2-7b, wan2.2-ti2v-5b, or the MiniMax-H3 schedule (minimax-h3-turbo-544p, minimax-h3-turbo, minimax-h3).",
+            help="Optional MLX-Gen base family for local paths or custom repos: flux2-klein-4b, flux2-klein-9b, flux2-klein-base-4b, flux2-klein-base-9b, bonsai-image-ternary, bonsai-image-binary, z-image, z-image-turbo, qwen-image/qwen-image-2512, qwen-image-edit-2511, ernie-image-turbo, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, seedvr2-3b/seedvr2-7b, wan2.2-ti2v-5b, or the MiniMax-H3 schedule (minimax-h3-turbo-544p, minimax-h3-turbo, minimax-h3).",
         )
         ap.add_argument(
             "--mflux-model-dir",

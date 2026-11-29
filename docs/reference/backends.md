@@ -139,7 +139,7 @@ Runtime behavior notes:
 - You want local quantized MLX generation through the optional MLX-Gen runtime. This release is validated on Apple Silicon first, and the install extra also exposes the upstream Linux/CUDA path when `mlx[cuda13]` markers apply.
 - You want the AbstractFramework-published q4/q8 prepared folders from the [AbstractFramework/mlx-gen Hugging Face collection](https://huggingface.co/collections/AbstractFramework/mlx-gen/).
 - You want the official MLX-Gen `0.40.3+` FIBO snapshots (`briaai/FIBO`, `briaai/Fibo-lite`, `briaai/Fibo-Edit`, `briaai/Fibo-Edit-RMBG`).
-- You want the official Prism ML Bonsai ternary 2-bit checkpoint (`prism-ml/bonsai-image-ternary-4B-mlx-2bit`) for very small local `text_to_image`.
+- You want the official Prism ML Bonsai checkpoints, ternary 2-bit (`prism-ml/bonsai-image-ternary-4B-mlx-2bit`) or binary 1-bit (`prism-ml/bonsai-image-binary-4B-mlx-1bit`), for very small local `text_to_image`.
 - You want SeedVR2 single-image upscaling through canonical `AbstractFramework/seedvr2-{3b,7b}-{8bit,4bit}` packages or the official `ByteDance-Seed/SeedVR2-*` bases.
 - You want local Wan 2.2 video generation through MLX-Gen `0.40.3+`, including the prepared TI2V package and the task-specific A14B `text_to_video` / first-frame `image_to_video` packages.
 
@@ -199,8 +199,8 @@ Model presets:
   - `ByteDance-Seed/SeedVR2-3B` / `ByteDance-Seed/SeedVR2-7B`: official source weights; pass `--quantize 8` or `--quantize 4` if runtime quantization is needed.
 - Prepared local folders work as model values. For example:
   `abstractvision upscale --provider mlx-gen --model /path/to/seedvr2-7b-8bit --image ./input.png --resolution 2x --softness 0.25 --open`.
-- Bonsai ternary is a pre-packed low-bit MLX artifact, not a q4/q8 prepared folder. Use the exact repo id; guidance is fixed at 1.0 and negative prompts are ignored. The binary 1-bit Bonsai checkpoint is not surfaced because stock MLX cannot run it yet.
-- Current shipped backend coverage includes `text_to_image` for FLUX.2 klein/base, Qwen Image, Z-Image, Z-Image Turbo, ERNIE Image Turbo, FIBO, Fibo-lite, and Bonsai ternary. `image_to_image` edits are implemented for FLUX.2 klein/base, base Qwen Image and Z-Image (latent image-to-image; Z-Image Turbo also masked), Qwen Image Edit, ERNIE Image Turbo, FIBO, Fibo-lite, Fibo-Edit, and Fibo-Edit-RMBG; `image_strength` selects FLUX.2's latent route (see [docs/api.md](../api.md#mlx-gen-image-routes)); FIBO Edit snapshots support masks where the runtime supports them, and FLUX.2 klein runs masked edits with `Flux2KleinInpaint`. `image_upscale` is implemented for SeedVR2.
+- Bonsai ternary and Bonsai binary are pre-packed low-bit MLX artifacts, not q4/q8 prepared folders. Use the exact repo id; guidance is fixed at 1.0 and negative prompts are ignored.
+- Current shipped backend coverage includes `text_to_image` for FLUX.2 klein/base, Qwen Image, Z-Image, Z-Image Turbo, ERNIE Image Turbo, FIBO, Fibo-lite, Bonsai ternary, and Bonsai binary. `image_to_image` edits are implemented for FLUX.2 klein/base, base Qwen Image and Z-Image (latent image-to-image; Z-Image Turbo also masked), Qwen Image Edit, ERNIE Image Turbo, FIBO, Fibo-lite, Fibo-Edit, and Fibo-Edit-RMBG; `image_strength` selects FLUX.2's latent route (see [docs/api.md](../api.md#mlx-gen-image-routes)); FIBO Edit snapshots support masks where the runtime supports them, and FLUX.2 klein runs masked edits with `Flux2KleinInpaint`. `image_upscale` is implemented for SeedVR2.
 
 One-shot shell commands:
 

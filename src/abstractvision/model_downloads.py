@@ -2309,7 +2309,7 @@ def model_presets(
 def _is_default_quantized_preset(preset: VisionModelDownloadPreset) -> bool:
     bits = preset.quantization_bits
     if preset.target == "mlx" and preset.engine in {"mflux", "mlx-gen"}:
-        return bits in {2, 4, 8}
+        return bits in {1, 2, 4, 8}
     return bits == 8
 
 
@@ -2695,7 +2695,7 @@ def download_command(repo_id: str, *, engine: Optional[str] = None, base_model: 
         from .backends.mflux import mlx_gen_package_schedule
 
         base_model = mlx_gen_package_schedule(listed[0], base_model)
-    widths = sorted({int(p.quantization_bits) for p in listed if p.quantization_bits in (2, 4, 8, 16)})
+    widths = sorted({int(p.quantization_bits) for p in listed if p.quantization_bits in (1, 2, 4, 8, 16)})
     forms: List[Tuple[str, ...]] = [(), ("--allow-non-8bit",), *[("--bits", str(w)) for w in widths]]
     if wanted_engine is not None:
         forms += [("--provider", wanted_engine, *flags) for flags in list(forms)]

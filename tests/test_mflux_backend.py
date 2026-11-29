@@ -131,6 +131,8 @@ class _FakeModelConfig:
             "black-forest-labs/flux.2-klein-base-9b": "flux2-base-9b-config",
             "bonsai-image-ternary": "bonsai-image-ternary-config",
             "prism-ml/bonsai-image-ternary-4b-mlx-2bit": "bonsai-image-ternary-config",
+            "bonsai-image-binary": "bonsai-image-binary-config",
+            "prism-ml/bonsai-image-binary-4b-mlx-1bit": "bonsai-image-binary-config",
             "z-image": "z-image-config",
             "tongyi-mai/z-image": "z-image-config",
             "z-image-turbo": "z-image-turbo-config",
@@ -183,6 +185,10 @@ class _FakeModelConfig:
     @staticmethod
     def bonsai_image_ternary():
         return "bonsai-image-ternary-config"
+
+    @staticmethod
+    def bonsai_image_binary():
+        return "bonsai-image-binary-config"
 
     @staticmethod
     def z_image_turbo():
@@ -1148,6 +1154,65 @@ class TestMFluxVisionBackend(unittest.TestCase):
         self.assertNotIn("negative_prompt", _FakeBonsai.last_generate)
         self.assertEqual(asset.metadata["base_model"], "bonsai-image-ternary")
         self.assertEqual(asset.metadata["quantization_bits"], 2)
+
+    def test_bonsai_binary_runs_and_is_labelled_as_itself(self):
+        from abstractvision.backends.mflux import MFluxBackendConfig, MFluxVisionBackend
+        from abstractvision.types import ImageGenerationRequest
+
+        with tempfile.TemporaryDirectory() as cache_td:
+            snapshot = self._make_cache_snapshot(
+                Path(cache_td), "prism-ml/bonsai-image-binary-4B-mlx-1bit"
+            )
+            backend = MFluxVisionBackend(
+                config=MFluxBackendConfig(model="prism-ml/bonsai-image-binary-4B-mlx-1bit")
+            )
+
+            with patch.dict("os.environ", {"HF_HUB_CACHE": cache_td}, clear=True):
+                with patch(
+                    "abstractvision.backends.mflux._lazy_import_mflux",
+                    return_value=self._lazy_import_return(),
+                ):
+                    with patch(
+                        "abstractvision.backends.mflux._lazy_import_mflux_bonsai",
+                        return_value=_FakeBonsai,
+                    ):
+                        asset = backend.generate_image(
+                            ImageGenerationRequest(
+                                prompt="a paper lantern on a stone step",
+                                width=128,
+                                height=128,
+                                steps=4,
+                                seed=7,
+                            )
+                        )
+
+        self.assertEqual(_FakeBonsai.last_init["model_config"], "bonsai-image-binary-config")
+        self.assertEqual(_FakeBonsai.last_init["model_path"], str(snapshot))
+        self.assertEqual(_FakeBonsai.last_generate["guidance"], 1.0)
+        self.assertEqual(asset.metadata["base_model"], "bonsai-image-binary")
+        self.assertEqual(asset.metadata["quantization_bits"], 1)
+
+    def test_each_cached_bonsai_checkpoint_is_listed_as_itself(self):
+        from abstractvision.backends.mflux import MFluxBackendConfig, MFluxVisionBackend
+
+        with tempfile.TemporaryDirectory() as cache_td:
+            root = Path(cache_td)
+            self._make_cache_snapshot(root, "prism-ml/bonsai-image-ternary-4B-mlx-2bit")
+            self._make_cache_snapshot(root, "prism-ml/bonsai-image-binary-4B-mlx-1bit")
+            backend = MFluxVisionBackend(config=MFluxBackendConfig())
+
+            with patch.dict("os.environ", {"HF_HUB_CACHE": cache_td}, clear=True):
+                models = backend.list_provider_models(task="text_to_image")
+
+        listed = {m.id: m.raw for m in models if "bonsai" in m.id}
+        self.assertEqual(
+            {model_id: raw["base_model"] for model_id, raw in listed.items()},
+            {
+                "prism-ml/bonsai-image-ternary-4B-mlx-2bit": "bonsai-image-ternary",
+                "prism-ml/bonsai-image-binary-4B-mlx-1bit": "bonsai-image-binary",
+            },
+        )
+        self.assertEqual(listed["prism-ml/bonsai-image-binary-4B-mlx-1bit"]["quantization_bits"], 1)
 
     def test_z_image_turbo_negative_prompt_follows_its_row_and_guidance_is_forced_off(self):
         from abstractvision.backends.mflux import MFluxBackendConfig, MFluxVisionBackend
@@ -2275,7 +2340,7 @@ class TestMFluxVisionBackend(unittest.TestCase):
                 ):
                     with self.assertRaisesRegex(
                         OptionalDependencyMissingError,
-                        r"mlx-gen>=0\.40\.3",
+                        r"mlx-gen>=0\.40\.4",
                     ):
                         backend.image_to_video(
                             ImageToVideoRequest(
@@ -4317,13 +4382,13 @@ class TestMFluxVisionBackend(unittest.TestCase):
 
         self.addCleanup(mflux._require_runtime_versions.cache_clear)
         refused = {
-            "mlx-gen too old": ("darwin", {"mlx_gen": "0.38.0", "mlx": "0.32.5"}, "mlx-gen>=0.40.3,<0.41.0", "0.38.0"),
-            "mlx-gen the release before the floor": ("linux", {"mlx_gen": "0.40.2"}, "mlx-gen>=0.40.3,<0.41.0", "0.40.2"),
-            "mlx-gen a pre-release of the floor": ("linux", {"mlx_gen": "0.40.3rc1"}, "mlx-gen>=0.40.3,<0.41.0", "0.40.3rc1"),
-            "mlx-gen too new": ("linux", {"mlx_gen": "0.41.0"}, "mlx-gen>=0.40.3,<0.41.0", "0.41.0"),
-            "mlx-gen a pre-release of the ceiling": ("linux", {"mlx_gen": "0.41.0rc1"}, "mlx-gen>=0.40.3,<0.41.0", "0.41.0rc1"),
-            "mlx too old on macOS": ("darwin", {"mlx_gen": "0.40.3", "mlx": "0.31.2"}, "mlx>=0.32.4 on macOS", "0.31.2"),
-            "mlx a pre-release of the floor": ("darwin", {"mlx_gen": "0.40.3", "mlx": "0.32.4.dev20261101"}, "mlx>=0.32.4 on macOS", "0.32.4.dev20261101"),
+            "mlx-gen too old": ("darwin", {"mlx_gen": "0.38.0", "mlx": "0.32.5"}, "mlx-gen>=0.40.4,<0.41.0", "0.38.0"),
+            "mlx-gen the release before the floor": ("linux", {"mlx_gen": "0.40.3"}, "mlx-gen>=0.40.4,<0.41.0", "0.40.3"),
+            "mlx-gen a pre-release of the floor": ("linux", {"mlx_gen": "0.40.4rc1"}, "mlx-gen>=0.40.4,<0.41.0", "0.40.4rc1"),
+            "mlx-gen too new": ("linux", {"mlx_gen": "0.41.0"}, "mlx-gen>=0.40.4,<0.41.0", "0.41.0"),
+            "mlx-gen a pre-release of the ceiling": ("linux", {"mlx_gen": "0.41.0rc1"}, "mlx-gen>=0.40.4,<0.41.0", "0.41.0rc1"),
+            "mlx too old on macOS": ("darwin", {"mlx_gen": "0.40.4", "mlx": "0.31.2"}, "mlx>=0.32.4 on macOS", "0.31.2"),
+            "mlx a pre-release of the floor": ("darwin", {"mlx_gen": "0.40.4", "mlx": "0.32.4.dev20261101"}, "mlx>=0.32.4 on macOS", "0.32.4.dev20261101"),
         }
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
             self._state_patches(stack, td, caps=_route_capabilities("text-to-image"))
@@ -4348,9 +4413,9 @@ class TestMFluxVisionBackend(unittest.TestCase):
                         self.assertIn(f" {installed} is installed", message)
                         self.assertIn('pip install -U "abstractvision[mlx-gen]"', message)
             accepted = {
-                "in range": ("darwin", {"mlx_gen": "0.40.3", "mlx": "0.32.4"}),
-                "in range, a later patch and its pre-release": ("darwin", {"mlx_gen": "0.40.4rc1", "mlx": "0.33.0"}),
-                "old mlx off macOS": ("linux", {"mlx_gen": "0.40.3", "mlx": "0.31.2"}),
+                "in range": ("darwin", {"mlx_gen": "0.40.4", "mlx": "0.32.4"}),
+                "in range, a later patch and its pre-release": ("darwin", {"mlx_gen": "0.40.5rc1", "mlx": "0.33.0"}),
+                "old mlx off macOS": ("linux", {"mlx_gen": "0.40.4", "mlx": "0.31.2"}),
                 "engine absent": ("darwin", {}),
             }
             for case, (platform, versions) in accepted.items():
