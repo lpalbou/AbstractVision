@@ -1175,15 +1175,21 @@ class TestMiniMaxH3Backend(unittest.TestCase):
         self.assertNotIn(6, source.quantize_bits())
         self.assertTrue(set(source.quantize_bits()) <= {4, 8})
 
-    def test_the_catalog_states_the_package_floor_for_minimax_h3(self):
-        # One floor: the install requirement (mlx-gen>=0.40.3) is what MiniMax-H3 needs at run time.
+    def test_the_package_floor_covers_what_the_catalog_says_minimax_h3_needs(self):
+        # MiniMax-H3 runs from mlx-gen 0.40.3, the version the catalog states; the install requirement
+        # (mlx-gen>=0.40.4) is at or above it.
         from abstractvision.backends import mflux
         from abstractvision.model_capabilities import VisionModelCapabilitiesRegistry
 
-        self.assertEqual(mflux.MLX_GEN_VERSION_FLOOR, "0.40.3")
+        def version(text):
+            return tuple(int(part) for part in text.split("."))
+
+        self.assertEqual(mflux.MLX_GEN_VERSION_FLOOR, "0.40.4")
         spec = VisionModelCapabilitiesRegistry().get("MiniMaxAI/MiniMax-H3")
         for task in ("text_to_video", "image_to_video"):
-            self.assertEqual(spec.tasks[task].requires["min_runtime_version"], mflux.MLX_GEN_VERSION_FLOOR)
+            needed = spec.tasks[task].requires["min_runtime_version"]
+            self.assertEqual(needed, "0.40.3")
+            self.assertLessEqual(version(needed), version(mflux.MLX_GEN_VERSION_FLOOR))
 
 
     # --- the backend class: one rule, one validation, structured refusals, preload -------------

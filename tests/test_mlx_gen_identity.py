@@ -111,6 +111,36 @@ class TestBaseModelIdentification(unittest.TestCase):
             self.infer("/Users/someone/qwen-image-tests/x", "z-image-turbo"), "z-image-turbo"
         )
 
+    def test_each_bonsai_checkpoint_is_identified_as_itself(self):
+        cached = "/Users/someone/.cache/huggingface/hub/models--prism-ml--{}/snapshots/0a1b2c"
+        for value, expected in (
+            ("prism-ml/bonsai-image-binary-4B-mlx-1bit", "bonsai-image-binary"),
+            ("prism-ml/bonsai-image-ternary-4B-mlx-2bit", "bonsai-image-ternary"),
+            (cached.format("bonsai-image-binary-4B-mlx-1bit"), "bonsai-image-binary"),
+            (cached.format("bonsai-image-ternary-4B-mlx-2bit"), "bonsai-image-ternary"),
+            ("bonsai-image-binary", "bonsai-image-binary"),
+            ("bonsai-binary", "bonsai-image-binary"),
+            ("bonsai-ternary", "bonsai-image-ternary"),
+            ("someone/my-bonsai-1bit-finetune", "bonsai-image-binary"),
+            ("someone/my-bonsai-ternary-finetune", "bonsai-image-ternary"),
+            # A name that does not say which checkpoint it is decides nothing.
+            ("someone/my-bonsai-finetune", None),
+            ("/Users/someone/models/bonsai-binary-vs-ternary", None),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(self.infer(value), expected)
+
+    def test_a_packed_bonsai_folder_of_any_name_is_identified_by_its_stored_width(self):
+        for bits, expected in ((1, "bonsai-image-binary"), (2, "bonsai-image-ternary")):
+            with self.subTest(bits=bits):
+                # "bonsai" alone is the ternary checkpoint's alias: the weights decide first.
+                folder = self.tmp / f"w{bits}" / "bonsai"
+                (folder / "transformer-packed-mflux").mkdir(parents=True)
+                (folder / "transformer-packed-mflux" / "quantization_config.json").write_text(
+                    json.dumps({"format": "mlx-packed-affine", "bits": bits}), encoding="utf-8"
+                )
+                self.assertEqual(self.infer(str(folder)), expected)
+
     def test_names_0_3_36_resolved_by_matching_still_resolve(self):
         self.assertEqual(self.infer("someone/my-qwen-image-finetune"), "qwen-image")
         self.assertEqual(
@@ -199,6 +229,21 @@ class TestPreparedPackage(unittest.TestCase):
         )
         self.assertFalse(_is_prepared_mlx_gen_package(None, "MiniMaxAI/MiniMax-H3"))
         self.assertFalse(_is_prepared_mlx_gen_package(None, "Wan-AI/Wan2.2-TI2V-5B-Diffusers"))
+
+    def test_the_1bit_bonsai_snapshot_is_prepared_by_its_catalog_entry(self):
+        repo = "prism-ml/bonsai-image-binary-4B-mlx-1bit"
+        snapshot = (
+            self.cache / "models--prism-ml--bonsai-image-binary-4B-mlx-1bit" / "snapshots" / "abc"
+        )
+        (snapshot / "transformer-packed-mflux").mkdir(parents=True)
+        (snapshot / "transformer-packed-mflux" / "diffusion_pytorch_model.safetensors").write_bytes(
+            b"x"
+        )
+        (snapshot / "README.md").write_text("---\nlibrary_name: mlx\n---\n", encoding="utf-8")
+        from abstractvision.backends.mflux import _is_prepared_mlx_gen_package
+
+        self.assertTrue(_is_prepared_mlx_gen_package(snapshot, None))
+        self._assert_agree(self._backend(repo), snapshot, prepared=True)
 
     def test_the_2bit_bonsai_snapshot_is_prepared_by_its_catalog_entry(self):
         repo = "prism-ml/bonsai-image-ternary-4B-mlx-2bit"

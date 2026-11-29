@@ -41,10 +41,10 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.38: MLX-Gen latent, masked, multi-reference, outpaint and reframe edits, video-to-video on Wan, and SeedVR2 video restoration; it requires `mlx-gen>=0.40.3,<0.41.0`. See [CHANGELOG.md](CHANGELOG.md#0338---2026-11-27).
+- What's new in 0.3.39: Bonsai text-to-image on MLX-Gen runs with both published checkpoints, ternary 2-bit and binary 1-bit, each as its own model; it requires `mlx-gen>=0.40.4,<0.41.0`. See [CHANGELOG.md](CHANGELOG.md#0339---2026-11-29).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
-- Local MLX-Gen supports `text_to_image` for curated FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary models; supports `image_to_image` for FLUX.2 klein/base, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
+- Local MLX-Gen supports `text_to_image` for curated FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
 - Local MLX-Gen `0.40.3+` exposes route-aware masked edit on validated Qwen 2511 edit routes, FLUX.2 klein and Z-Image Turbo through `mask`. It runs structured control (`control_image`) on `AbstractFramework/qwen-image-8bit` only, with the ControlNet side weights in the cache; any other model raises `CapabilityNotSupportedError` (`field="control_image"`).
 - Local MLX-Gen exposes a shared `lora_adapters` contract across `text_to_image`, `image_to_image`, `text_to_video`, and `image_to_video`. Route-level LoRA truth stays backend-owned and is surfaced through provider catalogs as `supports_lora`, `lora_status`, `lora_target_roles`, and `lora_validation_profile`.
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local runtime surfaces pending [`docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md`](docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md).
@@ -86,7 +86,7 @@ pip install "abstractvision[apple]"   # Apple Silicon
 pip install "abstractvision[gpu]"     # NVIDIA / Linux
 ```
 
-The MLX-Gen extras (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) install `mlx-gen>=0.40.3,<0.41.0` and,
+The MLX-Gen extras (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) install `mlx-gen>=0.40.4,<0.41.0` and,
 on macOS, `mlx>=0.32.4`. Upgrade with the extra (`pip install -U "abstractvision[apple]"`): an upgrade without it
 keeps the installed mlx-gen and MLX, and the MLX-Gen backend then refuses them at the first model load
 ([Troubleshooting](docs/troubleshooting.md#mlx-gen-refuses-the-installed-mlx-gen-or-mlx-version)).
@@ -240,8 +240,7 @@ for `flux2-klein-4b`, `flux2-klein-9b`, `flux2-klein-base-4b`,
 `flux2-klein-base-9b`, `qwen-image`, `qwen-image-edit`, `z-image`, and
 `z-image-turbo` families, plus the q4/q8 `ernie-image-turbo` prepared folders.
 MLX-Gen `0.40.3+` also runs official runtime snapshots such as `briaai/FIBO`,
-`briaai/Fibo-lite`, `briaai/Fibo-Edit`, `briaai/Fibo-Edit-RMBG`,
-`prism-ml/bonsai-image-ternary-4B-mlx-2bit`, and
+`briaai/Fibo-lite`, `briaai/Fibo-Edit`, `briaai/Fibo-Edit-RMBG`, and
 `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, the prepared TI2V package
 `AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit`, and prepared Wan 2.2 A14B video packages
 such as `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` and
@@ -254,10 +253,11 @@ when memory allows, and q4 variants only when memory is tight. The default
 upscale request uses `--resolution 2x` and `--softness 0.25`; pass an integer
 `--resolution` for a target shortest edge. `--scale` remains accepted as a
 friendly scale-factor alias when `--resolution` is omitted. `--quantize` is only
-needed for official/source weights. Bonsai is a pre-packed
-ternary 2-bit checkpoint, not a q4/q8 prepared folder; use its exact repo id
-and keep guidance at 1.0. The binary 1-bit Bonsai checkpoint is not surfaced
-because stock MLX cannot run it yet. `image_to_image` is implemented for FLUX.2
+needed for official/source weights. MLX-Gen `0.40.4+` runs the two official
+Bonsai checkpoints, `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
+and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit): pre-packed
+checkpoints, not q4/q8 prepared folders; use the exact repo id and keep guidance
+at 1.0. `image_to_image` is implemented for FLUX.2
 klein/base, base Qwen Image and Z-Image (latent, at strength 0.4 unless set;
 Z-Image Turbo also takes a mask), Qwen Image Edit, ERNIE Image Turbo, FIBO, and
 FIBO Edit models; Python

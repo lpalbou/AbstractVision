@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.3.39 - 2026-11-29
+
+This release runs Bonsai text-to-image on MLX-Gen with both published checkpoints, the ternary 2-bit
+`prism-ml/bonsai-image-ternary-4B-mlx-2bit` and the binary 1-bit `prism-ml/bonsai-image-binary-4B-mlx-1bit`,
+each as its own model. The MLX-Gen backend requires `mlx-gen>=0.40.4,<0.41.0` and, on macOS, MLX 0.32.4 or
+later. Requests on the other models run as in 0.3.38, except for the changes listed under Changed.
+
+### New
+
+- **Bonsai binary 1-bit (`prism-ml/bonsai-image-binary-4B-mlx-1bit`)**, a new catalog entry and MLX-Gen model
+  (`bonsai-image-binary`; aliases `bonsai-binary` and `bonsai-image-1bit`), for `text_to_image` as the ternary
+  checkpoint: 4 steps by default, guidance fixed at 1.0, no negative prompt. It runs with MLX-Gen's
+  `ModelConfig.bonsai_image_binary()`, and its results carry `base_model: "bonsai-image-binary"` and
+  `quantization_bits: 1`. The catalog lists it as a pre-packed package: `abstractvision download
+  prism-ml/bonsai-image-binary-4B-mlx-1bit` fetches the files MLX-Gen loads, and load-time `quantize` is refused
+  on it as on the ternary checkpoint. The MLX-Gen and AbstractCore plugin model listings show it when it is
+  cached.
+- **MLX-Gen 0.40.4.** Every extra that installs MLX-Gen (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`)
+  requires `mlx-gen>=0.40.4,<0.41.0` (0.3.38 required `>=0.40.3`) and, on macOS, `mlx>=0.32.4` as before.
+  0.40.4 is required because with mlx-gen 0.40.3 no Bonsai generation can complete: from mlx-gen 0.25.0 to
+  0.40.3, every Bonsai request stopped before the first denoising step with `'BonsaiImage' object has no
+  attribute 'compiled_predict_cache'`. Upgrade with `pip install -U "abstractvision[mlx-gen]"`. The calls
+  AbstractVision makes for the other families are unchanged.
+
+### Changed
+
+Against 0.3.38 (the entries are numbered so that others can refer to them):
+
+1. `prism-ml/bonsai-image-binary-4B-mlx-1bit`, named by repository id, by its cache snapshot or by `base_model`,
+   runs as the binary model. 0.3.38 ran its weights with the ternary model's configuration and labelled the
+   result `base_model: "bonsai-image-ternary"`, with the ternary repository as the `model` of
+   `metadata["mlx_gen"]`; the images are the same. `VisionManager(model_id=...)` with the binary repository
+   accepts `text_to_image`, which 0.3.38 refused because the catalog did not list it.
+2. A name is taken for a Bonsai model only when it names the checkpoint's width (`binary` or `1bit`, `ternary`
+   or `2bit`), and a local folder holding the packed Bonsai transformer is identified by the width its weights
+   are stored at (`bits` in `transformer-packed-mflux/quantization_config.json`) before its name. 0.3.38 took
+   any name containing `bonsai` for the ternary model; a name without a width (`someone/my-bonsai-finetune`)
+   now raises `OptionalDependencyMissingError` asking for the base model (`vision_mflux_base_model` /
+   `ABSTRACTVISION_MFLUX_BASE_MODEL`). The exact ids and aliases are unchanged: `bonsai`, `bonsai-image` and
+   `bonsai-ternary` name the ternary model, as in MLX-Gen.
+3. The catalog's `min_runtime_version` of both Bonsai entries is 0.40.4, the first mlx-gen version that runs
+   them; the ternary entry stated 0.18.7.
+4. With mlx-gen 0.40.3 installed, every MLX-Gen request now raises `OptionalDependencyMissingError` naming
+   `mlx-gen>=0.40.4,<0.41.0`, as any version outside the pins already did.
+5. `abstractvision catalog` without `--all` and `model_presets()` list 1-bit MLX-Gen packages with the 2-, 4- and
+   8-bit ones, and `abstractvision download --bits` accepts 1.
+
 ## 0.3.38 - 2026-11-27
 
 This release adds typed image-edit options on MLX-Gen (latent image-to-image, FLUX.2 masked edits,

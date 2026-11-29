@@ -457,9 +457,10 @@ when quality is paramount and memory permits it. Quantization is part of the
 published model folder, not a generation-time parameter.
 Qwen and ERNIE q4 folders can mix q4 and q8 components, but remain the default
 prepared choice.
-Bonsai ternary is different: `prism-ml/bonsai-image-ternary-4B-mlx-2bit` is a
-pre-packed MLX checkpoint consumed directly by MLX-Gen. Use the exact repo id,
-keep guidance at 1.0, and do not use it for image-to-image.
+Bonsai is different: `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
+and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit) are pre-packed MLX
+checkpoints consumed directly by MLX-Gen. Use the exact repo id, keep guidance
+at 1.0, and do not use them for image-to-image.
 SeedVR2 uses the official `ByteDance-Seed/SeedVR2-3B` and
 `ByteDance-Seed/SeedVR2-7B` bases plus canonical prepared packages:
 `AbstractFramework/seedvr2-3b-8bit` is the default upscaler,

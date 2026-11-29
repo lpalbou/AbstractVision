@@ -90,7 +90,7 @@ logger = logging.getLogger(__name__)
 MLX_GEN_RUNTIME = "mlx-gen"
 MFLUX_PROVIDER = "mflux"
 # The mlx-gen releases this AbstractVision runs: >=MLX_GEN_VERSION_FLOOR, <MLX_GEN_VERSION_CEILING.
-MLX_GEN_VERSION_FLOOR = "0.40.3"
+MLX_GEN_VERSION_FLOOR = "0.40.4"
 MLX_GEN_VERSION_CEILING = "0.41.0"
 # On macOS: MLX 0.31.0 to 0.32.3 free a 3D convolution's padding buffer before the Metal command that reads it,
 # which can end a run with an "invalid resource" error during a decode.
@@ -698,6 +698,15 @@ _MFLUX_MODELS: Dict[str, _MFluxModelDef] = {
         supports_negative_prompt=False,
         supports_guidance_override=False,
     ),
+    "bonsai-image-binary": _MFluxModelDef(
+        key="bonsai-image-binary",
+        config_method="bonsai_image_binary",
+        family="bonsai",
+        default_steps=4,
+        default_guidance=1.0,
+        supports_negative_prompt=False,
+        supports_guidance_override=False,
+    ),
     "z-image": _MFluxModelDef(
         key="z-image",
         config_method="z_image",
@@ -1022,6 +1031,11 @@ _KNOWN_MODEL_ALIASES: Dict[str, str] = {
     "bonsai-ternary": "bonsai-image-ternary",
     "bonsai-image": "bonsai-image-ternary",
     "bonsai": "bonsai-image-ternary",
+    "prism-ml/bonsai-image-binary-4b-mlx-1bit": "bonsai-image-binary",
+    "bonsai-image-binary-4b-mlx-1bit": "bonsai-image-binary",
+    "bonsai-image-binary": "bonsai-image-binary",
+    "bonsai-image-1bit": "bonsai-image-binary",
+    "bonsai-binary": "bonsai-image-binary",
     "bytedance-seed/seedvr2-3b": SEEDVR2_3B_MODEL_KEY,
     "bytedance-seed/seedvr2-7b": SEEDVR2_7B_MODEL_KEY,
     "abstractframework/seedvr2-3b-8bit": SEEDVR2_3B_MODEL_KEY,
@@ -1061,6 +1075,7 @@ _MFLUX_BASE_MODEL_REGISTRY_IDS: Dict[str, str] = {
     "flux2-klein-base-4b": "black-forest-labs/FLUX.2-klein-base-4B",
     "flux2-klein-base-9b": "black-forest-labs/FLUX.2-klein-base-9B",
     "bonsai-image-ternary": "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
+    "bonsai-image-binary": "prism-ml/bonsai-image-binary-4B-mlx-1bit",
     "qwen-image": "Qwen/Qwen-Image-2512",
     "qwen-image-edit": "Qwen/Qwen-Image-Edit",
     "qwen-image-edit-2511": "Qwen/Qwen-Image-Edit-2511",
@@ -1088,6 +1103,7 @@ _MFLUX_BASE_MODEL_FALLBACK_TASKS: Dict[str, Tuple[str, ...]] = {
     "flux2-klein-base-4b": ("image_to_image", "text_to_image"),
     "flux2-klein-base-9b": ("image_to_image", "text_to_image"),
     "bonsai-image-ternary": ("text_to_image",),
+    "bonsai-image-binary": ("text_to_image",),
     "qwen-image": ("image_to_image", "text_to_image"),
     "qwen-image-edit": ("image_to_image",),
     "qwen-image-edit-2511": ("image_to_image",),
@@ -1126,6 +1142,7 @@ _MFLUX_RUNTIME_ALLOWED_TASKS: Dict[str, Tuple[str, ...]] = {
     "flux2-klein-base-4b": ("image_to_image", "text_to_image"),
     "flux2-klein-base-9b": ("image_to_image", "text_to_image"),
     "bonsai-image-ternary": ("text_to_image",),
+    "bonsai-image-binary": ("text_to_image",),
     "qwen-image": ("image_to_image", "text_to_image"),
     "qwen-image-edit": ("image_to_image",),
     "qwen-image-edit-2511": ("image_to_image",),
@@ -2884,12 +2901,18 @@ def mlx_gen_package_schedule(preset: Any, base_model: Any) -> str:
 def _infer_base_model(*values: Any) -> Optional[str]:
     """The MLX-Gen base model `values` (model ids, repo ids, names or local paths) identify.
 
-    Exact identification is tried on every value before anything else: the value as an alias,
-    then the repo id of a Hugging Face cache snapshot path or the last path component as an alias,
-    then a local package's own card (`base_model`). A parent directory never decides. Name matching
-    is the last resort (`_legacy_base_model_match`).
+    A local folder holding Prism's packed Bonsai transformer is identified by the width its weights
+    are stored at (`_packed_weights_base_model`). Exact identification is tried on every value
+    before anything else: the value as an alias, then the repo id of a Hugging Face cache snapshot
+    path or the last path component as an alias, then a local package's own card (`base_model`).
+    A parent directory never decides. Name matching is the last resort (`_legacy_base_model_match`).
     """
-    for identify in (_exact_base_model, _card_base_model, _legacy_base_model_match):
+    for identify in (
+        _packed_weights_base_model,
+        _exact_base_model,
+        _card_base_model,
+        _legacy_base_model_match,
+    ):
         for value in values:
             key = identify(value)
             if key:
@@ -2907,6 +2930,25 @@ def _exact_base_model(value: Any) -> Optional[str]:
         if key:
             return key
     return None
+
+
+# The Bonsai checkpoint a packed transformer is, by the `bits` of its
+# transformer-packed-mflux/quantization_config.json.
+_BONSAI_PACKED_BITS: Dict[int, str] = {1: "bonsai-image-binary", 2: "bonsai-image-ternary"}
+
+
+def _packed_weights_base_model(value: Any) -> Optional[str]:
+    import json
+
+    text = str(value or "").strip()
+    if not text:
+        return None
+    config = Path(text).expanduser() / "transformer-packed-mflux" / "quantization_config.json"
+    try:
+        bits = json.loads(config.read_text(encoding="utf-8")).get("bits")
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError):
+        return None
+    return _BONSAI_PACKED_BITS.get(bits) if type(bits) is int else None
 
 
 def _card_base_model(value: Any) -> Optional[str]:
@@ -2935,7 +2977,12 @@ def _legacy_base_model_match(value: Any) -> Optional[str]:
     if "qwen" in s and "image" in s:
         return "qwen-image"
     if "bonsai" in s:
-        return "bonsai-image-ternary"
+        # A Bonsai name decides only when it names one checkpoint's width.
+        binary = "binary" in s or "1bit" in s
+        ternary = "ternary" in s or "2bit" in s
+        if binary == ternary:
+            return None
+        return "bonsai-image-binary" if binary else "bonsai-image-ternary"
     if "z-image-turbo" in s or "zimage-turbo" in s:
         return "z-image-turbo"
     if "z-image" in s or "zimage" in s:
@@ -4398,6 +4445,7 @@ class MFluxVisionBackend(VisionBackend):
             "flux2-klein-4b",
             "flux2-klein-9b",
             "bonsai-image-ternary",
+            "bonsai-image-binary",
             "z-image-turbo",
             "qwen-image",
             "ernie-image-turbo",
