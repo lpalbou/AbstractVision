@@ -50,9 +50,9 @@ Backends are execution engines that implement the `VisionBackend` interface ([`.
 
 Built-in backends live in [`../src/abstractvision/backends/`](../src/abstractvision/backends/):
 - `OpenAICompatibleVisionBackend` (HTTP)
-- `HuggingFaceDiffusersVisionBackend` (local Diffusers images; local Diffusers `text_to_video` groundwork is currently quarantined)
+- `HuggingFaceDiffusersVisionBackend` (local Diffusers images, FLUX.3 Image Klein on a pipeline of AbstractVision's own; local Diffusers `text_to_video` groundwork is currently quarantined)
 - `StableDiffusionCppVisionBackend` (local stable-diffusion.cpp / GGUF)
-- `MLXGenVisionBackend` / compatibility alias `MFluxVisionBackend` (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, official FIBO snapshots, shared LoRA adapters, and Wan video)
+- `MLXGenVisionBackend` / compatibility alias `MFluxVisionBackend` (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, official FIBO and FLUX.3 Image Klein snapshots, shared LoRA adapters, and Wan video)
 
 Backend config classes are re-exported from `abstractvision.backends` via lazy imports (see [`../src/abstractvision/backends/__init__.py`](../src/abstractvision/backends/__init__.py)).
 
@@ -447,7 +447,7 @@ For MLX-Gen, that callback reports denoise step counts; use
 MLX-Gen publishes, per model, the routes it can run (its capability rows,
 `backend.describe_routes()`), and `mlxgen generate` picks one with its planner.
 The MLX-Gen backend asks the same planner for every `image_to_image` request on
-FLUX.2, Z-Image and base Qwen-Image, and for a request on any model that sets an
+FLUX.2, FLUX.3 Image Klein, Z-Image and base Qwen-Image, and for a request on any model that sets an
 option only a route applies (`image_strength` below). The route it selects
 decides the MLX-Gen class and call; other requests run as in 0.3.37. On a model
 the engine publishes no rows for (a local folder whose own name it cannot place),
@@ -526,7 +526,10 @@ option, and the 0.3.37 keys `extra["images"]`, `["additional_images"]` and
 `["image_paths"]` keep working but raise `ValueError` with the typed list. The
 request runs MLX-Gen's multi-reference route: FLUX.2 klein (`Flux2KleinEdit`)
 and Qwen-Image-Edit 2509 and 2511 (`QwenImageEdit`); the first image decides the
-canvas, and no maximum count is published or enforced. A model without that
+canvas, and no maximum count is published or enforced. FLUX.3 Image Klein
+(`Flux3Klein`, rows `flux3.edit` and `flux3.multi-reference`) takes up to 10
+images in all and refuses more; on the Diffusers backend its own pipeline takes the
+same list (see [FLUX.3 Image Klein](#flux3-image-klein)). A model without that
 route (plain Qwen-Image-Edit, ERNIE, base Qwen-Image) refuses it
 (`field="reference_images"`, `supported=()`), as does a combination with a mask
 or a strength (`field=None`); every picture counts there, those of the 0.3.37
@@ -568,6 +571,66 @@ dropped when not a number, ignored by the FLUX.2 and Qwen-Image-Edit reference
 edits), and on the latent routes new in 0.3.38 it is read as the run's strength
 with the same clamp. It never selects a route and is not read on a masked route.
 Combined with `image_strength` it raises `ValueError`.
+
+## FLUX.3 Image Klein
+
+`black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) and
+`black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5, negative prompt) run on two engines from the
+same repository: MLX-Gen on Apple Silicon (`mlx-gen>=0.41.0`) and, elsewhere, the Diffusers backend on a pipeline
+of AbstractVision's own (`diffusers>=0.42.0`, `transformers>=4.57.0`). Both repositories are gated (FLUX Kommunity
+License v1.0). Setup, measurements and caption guidance: [Getting started](getting-started.md#41-flux3-image-klein);
+engine details: [Backends](reference/backends.md#flux3-image-klein-a-pipeline-of-abstractvisions-own).
+
+```python
+from pathlib import Path
+
+from abstractvision import VisionManager
+from abstractvision.backends import (
+    HuggingFaceDiffusersBackendConfig,
+    HuggingFaceDiffusersVisionBackend,
+    MLXGenBackendConfig,
+    MLXGenVisionBackend,
+)
+
+caption = Path("caption.txt").read_text()  # a full scene caption, not a few keywords
+
+# Apple Silicon: MLX-Gen, quantized to 8 bits at load.
+mlx = VisionManager(
+    backend=MLXGenVisionBackend(config=MLXGenBackendConfig(model="black-forest-labs/flux-3-image-klein"))
+)
+image = mlx.generate_image(caption, seed=7, quantize=8)
+
+# Other hosts: the Diffusers backend runs the FLUX.3 pipeline (bfloat16 on an accelerator).
+torch_vm = VisionManager(
+    backend=HuggingFaceDiffusersVisionBackend(
+        config=HuggingFaceDiffusersBackendConfig(model_id="black-forest-labs/flux-3-image-klein")
+    )
+)
+edit = torch_vm.edit_image(
+    Path("edit_caption.txt").read_text(),
+    image=Path("photo.png").read_bytes(),
+    reference_images=[Path("style.png").read_bytes()],
+    seed=7,
+)
+```
+
+- `generate_image` takes `width`/`height` (multiples of 16, default 1024x1024), `steps`, `seed`, and on the base
+  model `guidance_scale` (1.0 or more, default 3.5) and `negative_prompt`. On the distilled model, `guidance_scale`
+  other than 1.0 and a negative prompt raise `CapabilityNotSupportedError` naming the field, before anything loads.
+  On the base model, a `guidance_scale` below 1.0 is refused (MLX-Gen before anything loads, the Diffusers pipeline
+  when the run starts). MLX-Gen refuses a size off the 16-pixel grid; the Diffusers backend rounds it up.
+- `edit_image` takes `image` plus up to 9 `reference_images` (10 images in all). Without
+  `extra={"width": ..., "height": ...}` the result has the size of `image` when it is the only one, and the first
+  image's canvas otherwise. A size given there has sides that are multiples of 16, or is the size of `image` when it
+  is the only one (up to 4 megapixels and 4096 pixels a side); both engines refuse any other size with the off-grid
+  side as `field`. A mask, `image_strength`, outpaint, reframe and LoRA adapters are refused by name.
+- MLX-Gen takes load-time `quantize` and `memory_mode="low"`; the Diffusers pipeline lists `"default"` and `"low"`
+  on CUDA (model CPU offload, one network on the GPU at a time): a request for `"lowest"` is refused before anything
+  loads, and a process-wide `"lowest"` runs as `"low"`.
+- `cancel_event` stops a run between steps on both engines.
+- Prompt enhancement (`enhance_prompt`) is applied by the AbstractCore plugin facade only: `VisionManager` and the
+  backends refuse a request that carries it as true (see
+  [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)).
 
 ## Memory modes (`memory_mode`)
 
@@ -636,7 +699,7 @@ asset_or_ref = vm.generate_video(
 | MLX-Gen, Wan video | As `mlxgen generate --low-ram` on one seed: the 1 GB cache, the MLX cache cleared after every step and transformer block, the denoisers released before the decode and, on the A14B models, the inactive expert released. | Refused on every current Wan route. |
 | MLX-Gen, MiniMax-H3 | The 1 GB cache and the transformer freed before the decode (`release_transformer=True`); the next request loads the model again. | `low` plus block streaming (`stream_blocks=True`). Refused with load-time `quantize`, and with an adapter that trains the AdaLN projections. |
 | MLX-Gen, SeedVR2 upscale | As `mlxgen upscale --low-ram` on images: the 1 GB cache only. SeedVR2 keeps its own tiling and the loaded model. | Refused (SeedVR2 has no block streaming). |
-| Diffusers on CUDA | Model CPU offload. | Sequential CPU offload. |
+| Diffusers on CUDA | Model CPU offload. | Sequential CPU offload. Not listed for FLUX.3 Image Klein, which has none: refused on a request, and a process-wide `"lowest"` runs it as `low`. |
 | Diffusers on CPU or MPS | Refused. | Refused. |
 | stable-diffusion.cpp | CPU offload of the model parameters: `--offload-to-cpu` for `sd-cli`, `offload_params_to_cpu` for the Python binding. | Refused. |
 | OpenAI-compatible | Sent to a remote that lists the mode for the model in `GET /vision/models` (AbstractCore's server); refused otherwise. | As `low`. |
@@ -822,7 +885,9 @@ What an application embedding `VisionManager` can rely on:
   The `GenerationCancelledError` an MLX-Gen run raises carries no traceback of
   the run, so a caller that keeps it holds none of the run's memory.
 
-  Diffusers and stable-diffusion.cpp check the event before a run starts; the
+  The Diffusers backend checks the event after every step on FLUX.3 Image Klein
+  (its own pipeline) and before a run starts on every other model;
+  stable-diffusion.cpp checks it before a run starts; the
   OpenAI-compatible backend cancels its remote job on a remote that advertises
   the vision routes for the model, and elsewhere (the OpenAI API, a remote
   without those routes, a model the remote does not list) checks the event only
@@ -1031,4 +1096,4 @@ Common exceptions (defined in [`../src/abstractvision/errors.py`](../src/abstrac
 - `GenerationCancelledError` (the request's `cancel_event` was set)
 - `UnknownModelError` (model id isn’t present in the registry)
 - `OptionalDependencyMissingError` (backend dependency is missing, e.g. Diffusers/Torch)
-- `GpuOutOfMemoryError` (a CUDA out-of-memory during a Diffusers generation: the message names the model's size, its placement, what was free and what to change: a smaller canvas or fewer steps, sequential CPU offload, or the GGUF path; raised instead of torch's traceback. On MLX-Gen MiniMax-H3 routes, raised when MLX-Gen's preflight reports that the weights or a run cannot fit, naming the `memory_mode` it used and the lower ones; MLX-Gen reports this for MiniMax-H3 only)
+- `GpuOutOfMemoryError` (a CUDA out-of-memory during a Diffusers generation: the message names the model's size, its placement, what was free and what to change: a smaller canvas or fewer steps, sequential CPU offload, or the GGUF path, and for FLUX.3 Image Klein a smaller canvas or `memory_mode='low'`; raised instead of torch's traceback. On MLX-Gen MiniMax-H3 routes, raised when MLX-Gen's preflight reports that the weights or a run cannot fit, naming the `memory_mode` it used and the lower ones; MLX-Gen reports this for MiniMax-H3 only)

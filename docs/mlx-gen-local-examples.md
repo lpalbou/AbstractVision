@@ -32,7 +32,7 @@ All assets referenced here were generated through AbstractVision with
   local Qwen and Wan Lightning work, q8 is the preferred prepared route when
   memory allows; q4 remains available for tighter memory budgets.
 - The current AbstractVision MLX runtime floor is
-  `mlx-gen>=0.40.4,<0.41.0`, with `mlx>=0.32.4` on macOS.
+  `mlx-gen>=0.41.0,<0.42.0`, with `mlx>=0.32.4` on macOS.
 
 MLX-Gen is validated on Apple Silicon, and the proof assets on this page are
 Apple validations. The explicit `mlx-gen` extra also installs on Linux (upstream
@@ -97,6 +97,10 @@ runtime capability. A structured control image (`--control-image`) runs on
 `AbstractFramework/qwen-image-8bit` only and is refused on every other model.
 
 ## Shared adapter contract
+
+The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes none in this
+release: a request with adapters is refused (`field="lora_adapters"`) before anything loads; its commands are in
+[Getting started](getting-started.md#41-flux3-image-klein).
 
 In Python, use the typed request surface:
 

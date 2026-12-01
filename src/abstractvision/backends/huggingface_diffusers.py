@@ -12,7 +12,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple, Union
 
 from ..errors import CapabilityNotSupportedError, GpuOutOfMemoryError, OptionalDependencyMissingError
 from ..lora_adapters import (
@@ -26,9 +26,12 @@ from ..model_capabilities import VisionModelCapabilitiesRegistry, VisionTaskSpec
 from ..model_downloads import download_command
 from ..model_cache import (
     cached_hf_model_sources,
+    flux3_snapshot_missing_files,
     hf_snapshot_has_incomplete_downloads,
     hf_snapshot_has_weight_files,
     hf_snapshot_is_usable,
+    is_diffusers_snapshot,
+    is_flux3_snapshot,
     hf_snapshot_missing_indexed_weight_files,
     local_model_name,
     resolve_hf_repo_snapshot,
@@ -47,7 +50,9 @@ from ..types import (
     VideoGenerationRequest,
     VisionBackendCapabilities,
 )
-from .base_backend import VisionBackend
+from .base_backend import VisionBackend, option_is_set, raise_if_cancelled
+from .flux3_defaults import Flux3Defaults
+from .flux3_torch import Flux3References, Flux3TorchPipeline
 
 
 logger = logging.getLogger(__name__)
@@ -64,7 +69,12 @@ def _require_optional_dep(name: str, install_hint: str) -> None:
 
 _DIFFUSERS_RUNTIME_HINT = 'pip install "abstractvision[diffusers]"'
 _LOCAL_RUNTIME_HINT = 'pip install "abstractvision[local]"'
-_DIFFUSERS_CACHE_REQUIRED_FILES = ("model_index.json",)
+_DIFFUSERS_CACHE_REQUIRED_FILES = (is_diffusers_snapshot,)
+# A pipeline of our own (its loop written here, on vendor model classes) serves text-to-image and
+# image-to-image from one loaded object.
+_OWN_PIPELINE_KINDS = ("t2i", "i2i")
+# Its preload warm-up runs a small square, the side the MLX-Gen backend warms image families at.
+_OWN_PIPELINE_WARMUP_SIDE = 256
 _GLM_IMAGE_FALLBACK_CHAT_TEMPLATE = (
     "{%- for m in messages -%}\n"
     "{%- if m.content is string -%}\n"
@@ -854,6 +864,42 @@ def _pipe_compute_device(pipe: Any) -> Any:
     return getattr(pipe, "device", None)
 
 
+def _pipe_is_own(pipe: Any) -> bool:
+    """Whether `pipe` is a pipeline of our own: the dtype and fp32 retries written for vendor
+    pipelines do not apply to it."""
+
+    return bool(getattr(pipe, "_abstractvision_own_pipeline", False))
+
+
+def _reference_image_values(value: Any) -> List[Any]:
+    """A request's `reference_images` as a list: one image given alone (bytes or a path) is a list
+    of one."""
+
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return []
+    if isinstance(value, (str, bytes, bytearray, memoryview, Path)):
+        return [value]
+    return list(value)
+
+
+def _read_image_input(value: Any) -> bytes:
+    """Image bytes, or the bytes of the local file a path names."""
+
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value)
+    return Path(str(value)).expanduser().read_bytes()
+
+
+def _own_pipeline_default_dtype(torch: Any, device: str) -> Any:
+    """bfloat16 on an accelerator, float32 on the CPU. The float16 default kept for vendor
+    pipelines never reaches a pipeline of our own: its models are trained in bfloat16."""
+
+    d = str(device or "").strip().lower()
+    if d == "cpu" or d.startswith("cpu:"):
+        return torch.float32
+    return torch.bfloat16
+
+
 def _move_pipe_to_device(pipe: Any, *, device: str, dtype: Any = None) -> Any:
     last_error: Optional[Exception] = None
     if dtype is not None:
@@ -1621,11 +1667,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         return "t2i"
 
     def _warmup_generation_request(self, memory_mode: str) -> ImageGenerationRequest:
+        side = _OWN_PIPELINE_WARMUP_SIDE if self._own_pipeline_class() is not None else None
         return ImageGenerationRequest(
             memory_mode=memory_mode,
             prompt="abstractvision preload warmup",
             steps=1,
             seed=0,
+            width=side,
+            height=side,
         )
 
     def _warmup_video_generation_request(self, memory_mode: str) -> VideoGenerationRequest:
@@ -1752,6 +1801,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 field="control_image",
                 supported=(),
             )
+        self._refuse_what_the_own_pipeline_lacks(request, task="text_to_image")
         spec = self._task_spec("text_to_image")
         if spec is None:
             return request
@@ -1794,6 +1844,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         self,
         request: ImageEditRequest,
     ) -> ImageEditRequest:
+        self._refuse_what_the_own_pipeline_lacks(request, task="image_to_image")
+        own_pipeline = self._own_pipeline_class() is not None
+        extra = dict(request.extra or {})
+        width_value = extra.get("width")
+        height_value = extra.get("height")
+        if own_pipeline:
+            # A pipeline of our own sizes an edit itself: the size is checked, never rounded.
+            self._check_own_pipeline_edit_size(request, width_value, height_value)
         spec = self._task_spec("image_to_image")
         if spec is None:
             return request
@@ -1803,22 +1861,23 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         if isinstance(negative_spec, dict) and negative_spec.get("supported") is False:
             negative_prompt = None
 
-        extra = dict(request.extra or {})
-        width_value = extra.get("width")
-        height_value = extra.get("height")
-        input_image_size: Optional[Tuple[int, int]] = None
-        if width_value is None or height_value is None:
-            try:
-                input_image_size = self._pil_from_bytes(request.image).size
-            except Exception:
-                input_image_size = None
+        if own_pipeline:
+            width = int(width_value) if width_value is not None else None
+            height = int(height_value) if height_value is not None else None
+        else:
+            input_image_size: Optional[Tuple[int, int]] = None
+            if width_value is None or height_value is None:
+                try:
+                    input_image_size = self._pil_from_bytes(request.image).size
+                except Exception:
+                    input_image_size = None
 
-        width, height = self._normalize_required_image_dimensions(
-            width_value=int(width_value) if width_value is not None else None,
-            height_value=int(height_value) if height_value is not None else None,
-            params=params,
-            input_image_size=input_image_size,
-        )
+            width, height = self._normalize_required_image_dimensions(
+                width_value=int(width_value) if width_value is not None else None,
+                height_value=int(height_value) if height_value is not None else None,
+                params=params,
+                input_image_size=input_image_size,
+            )
         if width is not None:
             extra["width"] = width
         if height is not None:
@@ -2089,15 +2148,17 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             supports_mask=supports_mask,
             supports_control_image=False,
             memory_modes=self.supported_memory_modes(),
-            # cancel_event is checked before a run starts; it cannot stop a running one here.
-            cancellation="start",
+            # cancel_event is checked before a run starts; a pipeline of our own also checks it
+            # after every step and stops there.
+            cancellation="step" if self._own_pipeline_class() is not None else "start",
         )
 
     def supported_memory_modes(self, task: Optional[str] = None) -> Tuple[str, ...]:
         """"low"/"lowest" are model/sequential CPU offload, which this backend runs on CUDA only.
 
         An explicit device decides. With "auto", macOS has no CUDA (no torch needed); elsewhere
-        torch answers, imported here once (the host where it matters, which runs on torch).
+        torch answers, imported here once (the host where it matters, which runs on torch). A
+        pipeline of our own without sequential offload lists no "lowest".
         """
         _ = task
         if self._device_is_auto() and self._resolved_device is None:
@@ -2108,16 +2169,31 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             except OptionalDependencyMissingError:
                 return (MEMORY_MODE_DEFAULT,)  # without torch this backend runs nothing
         if str(self._effective_device(None)).strip().lower().startswith("cuda"):
+            pipeline_class = self._own_pipeline_class()
+            if pipeline_class is not None and not pipeline_class.supports_sequential_offload:
+                return (MEMORY_MODE_DEFAULT, MEMORY_MODE_LOW)
             return MEMORY_MODES
         return (MEMORY_MODE_DEFAULT,)
 
+    def supported_request_options(self, task: Optional[str] = None) -> FrozenSet[str]:
+        # A pipeline of our own that conditions on several images takes them as reference_images.
+        if task == "image_to_image":
+            pipeline_class = self._own_pipeline_class()
+            if pipeline_class is not None and int(getattr(pipeline_class, "reference_image_limit", 1)) > 1:
+                return frozenset({"reference_images"})
+        return frozenset()
+
     def _drop_pipeline_locked(self, kind: str) -> None:
         # Offload is fixed when a pipeline loads; a request that needs more offload than the
-        # loaded pipeline has reloads it (the same release steps as unload, for one kind).
+        # loaded pipeline has reloads it (the same release steps as unload, for one kind, and for
+        # every other kind the same object serves).
         pipe = self._pipelines.pop(kind, None)
-        self._call_params.pop(kind, None)
-        self._warmed_pipeline_ids.pop(kind, None)
-        self._fused_lora_signature.pop(kind, None)
+        kinds = [kind] + [other for other, held in self._pipelines.items() if pipe is not None and held is pipe]
+        for each in kinds:
+            self._pipelines.pop(each, None)
+            self._call_params.pop(each, None)
+            self._warmed_pipeline_ids.pop(each, None)
+            self._fused_lora_signature.pop(each, None)
         if pipe is not None:
             _release_pipeline_adapters(pipe)
             pipe = None
@@ -2180,11 +2256,18 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         seen: set[str] = set()
         for root in self._local_diffusers_roots():
             try:
-                model_indexes = list(root.rglob("model_index.json"))
+                folders = [model_index.parent for model_index in root.rglob("model_index.json")]
+                # A FLUX.3 snapshot has no model_index.json: its transformer's config says what it is,
+                # and it is listed once it holds every file it needs.
+                folders += [
+                    config.parent.parent
+                    for config in root.rglob("transformer/config.json")
+                    if is_flux3_snapshot(config.parent.parent)
+                    and not flux3_snapshot_missing_files(config.parent.parent)
+                ]
             except Exception:
                 continue
-            for model_index in model_indexes:
-                folder = model_index.parent
+            for folder in folders:
                 name = folder.name
                 model_id = name.replace("__", "/") if "__" in name else str(folder)
                 if not model_id or model_id in seen:
@@ -2359,7 +2442,10 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 cached=True,
                 raw_extra={
                     "discovered": True,
-                    "notes": "Discovered from local Diffusers cache metadata (model_index.json present).",
+                    "notes": (
+                        "Discovered from local Diffusers cache metadata "
+                        "(model_index.json present, or a FLUX.3 transformer config)."
+                    ),
                 },
             )
 
@@ -2595,6 +2681,21 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             existing = None
             self._drop_pipeline_locked(kind)
 
+        # A pipeline of our own (its loop written here, on vendor model classes) loads below in place
+        # of a vendor pipeline and is placed like one; the vendor-only steps around it are skipped.
+        own_pipeline_class = self._own_pipeline_class()
+        if own_pipeline_class is not None:
+            self._refuse_kind_the_own_pipeline_lacks(kind)
+            variant = str(getattr(self._cfg, "variant", "") or "").strip()
+            if variant:
+                raise CapabilityNotSupportedError(
+                    f"The Diffusers backend runs {self._cfg.model_id} on its own pipeline, which loads "
+                    f"the snapshot's component folders and no weight variant, got variant={variant!r}.",
+                    field="variant",
+                    supported=(),
+                )
+            own_pipeline_class.require_runtime()
+
         (
             DiffusionPipeline,
             AutoPipelineForText2Image,
@@ -2615,13 +2716,24 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 "`abstractvision i2i --provider sdcpp --model qwen-image-edit-2511-gguf ...`."
             )
         preflight_model_id = gguf_spec.base_model_id if gguf_spec is not None else None
-        self._preflight_check_model_index(model_id=preflight_model_id)
+        if own_pipeline_class is None:
+            # It checks the vendor pipeline class a model_index.json names, which no own pipeline uses.
+            self._preflight_check_model_index(model_id=preflight_model_id)
         _maybe_patch_transformers_clip_position_ids()
 
         torch_dtype = _torch_dtype_from_str(torch, self._cfg.torch_dtype)
+        if torch_dtype is None and own_pipeline_class is not None:
+            torch_dtype = _own_pipeline_default_dtype(torch, device)
         if torch_dtype is None:
             torch_dtype = _default_torch_dtype_for_device(torch, device)
         torch_dtype = self._preferred_torch_dtype_for_kind(kind, device, torch, torch_dtype)
+        if own_pipeline_class is not None and torch_dtype not in (torch.bfloat16, torch.float32):
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {self._cfg.model_id} in bfloat16 or float32, "
+                f"not torch_dtype={self._cfg.torch_dtype!r}.",
+                field="torch_dtype",
+                supported=("bfloat16", "float32"),
+            )
         load_model_id = str(
             gguf_spec.base_model_id if gguf_spec is not None else self._cfg.model_id
         )
@@ -2652,6 +2764,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         auto_variant: Optional[str] = None
         if (
             gguf_spec is None
+            and own_pipeline_class is None
             and not str(getattr(self._cfg, "variant", "") or "").strip()
             and str(device).strip().lower() != "cpu"
         ):
@@ -2682,11 +2795,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                     )
             return cls.from_pretrained(load_model_id, torch_dtype=torch_dtype, **load_common)
 
-        def _maybe_raise_incomplete_snapshot_error(e: Exception) -> None:
+        def _maybe_raise_incomplete_snapshot_error(e: Optional[Exception]) -> None:
             model_id = str(
                 gguf_spec.base_model_id if gguf_spec is not None else self._cfg.model_id or ""
             ).strip()
             snap = self._resolve_any_snapshot_dir(model_id=model_id)
+            if snap is None and own_pipeline_class is not None:
+                # A local folder a pipeline of our own runs is checked as a cached snapshot is.
+                snap = self._resolve_snapshot_dir(model_id=model_id)
             if not model_id or not snap:
                 return
             if hf_snapshot_is_usable(
@@ -2698,7 +2814,10 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             details: List[str] = []
             if hf_snapshot_has_incomplete_downloads(snap):
                 details.append("interrupted download markers were found")
-            if not hf_snapshot_has_weight_files(snap):
+            flux3_missing = flux3_snapshot_missing_files(snap) if is_flux3_snapshot(snap) else []
+            if flux3_missing:
+                details.append(f"FLUX.3 files are missing ({', '.join(flux3_missing)})")
+            elif not hf_snapshot_has_weight_files(snap):
                 details.append("model weight files are missing")
             missing_indexed = hf_snapshot_missing_indexed_weight_files(snap)
             if missing_indexed:
@@ -2732,8 +2851,23 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             ) from e
 
         pipe = None
+        if own_pipeline_class is not None and not may_download:
+            # An incomplete snapshot is named before any of its components loads.
+            _maybe_raise_incomplete_snapshot_error(None)
         with _hf_offline_env(not may_download):
-            if kind == "t2i":
+            if own_pipeline_class is not None:
+                try:
+                    pipe = own_pipeline_class.from_pretrained(
+                        load_model_id,
+                        torch_dtype=torch_dtype,
+                        local_files_only=not may_download,
+                        cache_dir=common.get("cache_dir"),
+                        revision=common.get("revision"),
+                    )
+                except Exception as e:
+                    _maybe_raise_incomplete_snapshot_error(e)
+                    raise
+            elif kind == "t2i":
                 # Prefer AutoPipeline when available, but fall back to DiffusionPipeline for robustness.
                 if AutoPipelineForText2Image is not None:
                     try:
@@ -2848,6 +2982,12 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 offload = ""
         if not offload:
             pipe = _move_pipe_to_device(pipe, device=str(device), dtype=move_dtype)
+        if own_pipeline_class is not None:
+            # One loaded object serves every kind it runs; the vendor post-load repairs below do not apply.
+            setattr(pipe, "_abstractvision_own_pipeline", True)
+            for each in _OWN_PIPELINE_KINDS:
+                self._set_pipeline(each, pipe)
+            return pipe
         template_snapshot = snap
         if template_snapshot is None:
             candidate = Path(str(load_model_id)).expanduser()
@@ -2866,6 +3006,111 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             _maybe_enable_video_pipeline_memory_savers(pipe)
         self._set_pipeline(kind, pipe)
         return pipe
+
+    def _own_pipeline_class(self) -> Optional[type[Flux3TorchPipeline]]:
+        """The pipeline of our own that runs the configured model, or None for a vendor pipeline.
+        The snapshot is resolved first, an incomplete one included, and answers by its content (a
+        mirror or a local folder of any name); a model with no folder yet is recognised by its name."""
+        snapshot = self._resolve_snapshot_dir() or self._resolve_any_snapshot_dir()
+        source = str(snapshot) if snapshot is not None else self._canonical_model_id()
+        if source and Flux3TorchPipeline.handles(source):
+            return Flux3TorchPipeline
+        return None
+
+    def _refuse_what_the_own_pipeline_lacks(self, request: Any, *, task: str) -> None:
+        """A pipeline of our own applies an option or refuses it by name, before anything loads: LoRA
+        adapters and the Rapid-AIO transformer swap (written for vendor pipelines), more reference
+        images than it conditions on, and what its catalog entry marks unsupported (a negative
+        prompt; a guidance scale other than 1.0, which is no guidance)."""
+        pipeline_class = self._own_pipeline_class()
+        if pipeline_class is None:
+            return
+        model = self._cfg.model_id
+        extra = request.extra if isinstance(request.extra, dict) else {}
+        if resolve_request_lora_adapters(request.lora_adapters, extra=extra):
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {model} on its own pipeline, which takes no LoRA adapters.",
+                field="lora_adapters",
+                supported=(),
+            )
+        if extra.get("rapid_aio_repo") or extra.get("rapid_aio"):
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {model} on its own pipeline, which takes no Rapid-AIO transformer.",
+                field="rapid_aio",
+                supported=(),
+            )
+        if task == "image_to_image":
+            limit = int(getattr(pipeline_class, "reference_image_limit", 1))
+            references = _reference_image_values(getattr(request, "reference_images", None))
+            if 1 + len(references) > limit:
+                raise CapabilityNotSupportedError(
+                    f"{model} conditions on up to {limit} images: the source image and up to {limit - 1} "
+                    f"reference_images, got {len(references)} reference_images.",
+                    field="reference_images",
+                )
+        spec = self._task_spec(task)
+        params = spec.params if spec is not None and isinstance(spec.params, dict) else {}
+
+        def unsupported(name: str) -> bool:
+            meta = params.get(name)
+            return isinstance(meta, dict) and meta.get("supported") is False
+
+        if option_is_set(request.negative_prompt) and unsupported("negative_prompt"):
+            raise CapabilityNotSupportedError(
+                f"{model} takes no negative_prompt.", field="negative_prompt", supported=()
+            )
+        if (
+            request.guidance_scale is not None
+            and unsupported("guidance_scale")
+            and float(request.guidance_scale) != 1.0
+        ):
+            raise CapabilityNotSupportedError(
+                f"{model} is guidance-distilled and takes no guidance_scale (leave it unset, or 1.0), "
+                f"got {request.guidance_scale!r}.",
+                field="guidance_scale",
+                supported=(),
+            )
+
+    def _check_own_pipeline_edit_size(self, request: ImageEditRequest, width: Any, height: Any) -> None:
+        """A pipeline of our own runs an edit at the size asked for when both sides are on its grid,
+        or when the size is the source's own (the source sits on a padded canvas that is cropped back
+        to it after decoding). Any other size is refused by the side that is off the grid."""
+        grid = Flux3Defaults.TOKEN_PIXELS
+        off_grid = [
+            (name, int(value))
+            for name, value in (("width", width), ("height", height))
+            if value is not None and (int(value) < grid or int(value) % grid)
+        ]
+        if not off_grid:
+            return
+        references = _reference_image_values(getattr(request, "reference_images", None))
+        if width is not None and height is not None and not references:
+            try:
+                box = Flux3References.prepare([self._pil_from_bytes(request.image)])[0].crop_box
+            except Exception:
+                box = None
+            if box is not None and (int(width), int(height)) == (box[2] - box[0], box[3] - box[1]):
+                return
+        name, value = off_grid[0]
+        raise CapabilityNotSupportedError(
+            f"{self._cfg.model_id} edits at the source image's own size or at a size whose sides are "
+            f"multiples of {grid} pixels, got {name}={value}.",
+            field=name,
+        )
+
+    def _refuse_kind_the_own_pipeline_lacks(self, kind: str) -> None:
+        if kind in _OWN_PIPELINE_KINDS:
+            return
+        if kind == "inpaint":
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {self._cfg.model_id} on its own pipeline, which takes no "
+                "mask: masked edits are not supported for this model.",
+                field="mask",
+                supported=(),
+            )
+        raise CapabilityNotSupportedError(
+            f"The Diffusers backend runs {self._cfg.model_id} for text_to_image and image_to_image only."
+        )
 
     def _set_pipeline(self, kind: str, pipe: Any) -> Any:
         current = self._pipelines.get(kind)
@@ -2940,20 +3185,19 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         import warnings
 
         call_kwargs = dict(kwargs)
-        if callable(kwargs.get("__abstractvision_progress_callback")):
-            progress_cb = kwargs.get("__abstractvision_progress_callback")
+        cancel_event = call_kwargs.pop("__abstractvision_cancel_event", None)
+        progress_cb = kwargs.get("__abstractvision_progress_callback")
+        if callable(progress_cb) or cancel_event is not None:
             total_steps = kwargs.get("__abstractvision_progress_total_steps")
-            try:
-                call_kwargs.pop("__abstractvision_progress_callback", None)
-                call_kwargs.pop("__abstractvision_progress_total_steps", None)
-            except Exception:
-                pass
+            call_kwargs.pop("__abstractvision_progress_callback", None)
+            call_kwargs.pop("__abstractvision_progress_total_steps", None)
             try:
                 call_kwargs = self._inject_progress_kwargs(
                     pipe=pipe,
                     kwargs=call_kwargs,
-                    progress_callback=progress_cb,
+                    progress_callback=progress_cb if callable(progress_cb) else None,
                     total_steps=int(total_steps) if total_steps is not None else None,
+                    cancel_event=cancel_event,
                 )
             except Exception:
                 # Best-effort: never break inference for progress reporting.
@@ -3015,6 +3259,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             else ""
         )
         hint = "a smaller width/height" + (" or fewer frames" if frames else "")
+        if _pipe_is_own(pipe):
+            # A pipeline of our own offers model offload only, and no GGUF build serves its model.
+            if not offload:
+                hint += ", or memory_mode='low' (one network on the GPU at a time)"
+            return GpuOutOfMemoryError(
+                f"The GPU ran out of memory generating with {self._cfg.model_id} at {size} ({placement}):"
+                f"{room} Try {hint}."
+            )
         if offload != "sequential":
             hint += ", cpu_offload='sequential' (much less GPU memory, slower steps)"
         return GpuOutOfMemoryError(
@@ -3037,8 +3289,9 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         *,
         pipe: Any,
         kwargs: Dict[str, Any],
-        progress_callback: Callable[[int, Optional[int]], None],
+        progress_callback: Optional[Callable[[int, Optional[int]], None]],
         total_steps: Optional[int],
+        cancel_event: Any = None,
     ) -> Dict[str, Any]:
         names = self._pipe_progress_param_names(pipe)
         if not names:
@@ -3060,10 +3313,13 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 except Exception:
                     pass
                 try:
-                    if step is not None:
+                    if step is not None and progress_callback is not None:
                         progress_callback(int(step) + 1, total_steps)
                 except Exception:
                     pass
+                # A set cancel_event stops the run between steps; an error of the progress
+                # callback itself does not.
+                raise_if_cancelled(cancel_event)
                 return cb_kwargs if cb_kwargs is not None else {}
 
             kwargs["callback_on_step_end"] = _on_step_end
@@ -3077,7 +3333,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             def _callback(*args: Any, **_kw: Any) -> None:
                 # Expected signature: (step, timestep, latents)
                 try:
-                    if args:
+                    if args and progress_callback is not None:
                         progress_callback(int(args[0]) + 1, total_steps)
                 except Exception:
                     pass
@@ -3101,7 +3357,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
     ) -> Optional[Any]:
         if not bool(getattr(self._cfg, "auto_retry_fp32", False)):
             return None
-        if _pipe_has_quantized_components(pipe):
+        if _pipe_has_quantized_components(pipe) or _pipe_is_own(pipe):
             return None
         if not _looks_like_dtype_mismatch_error(error):
             return None
@@ -3159,7 +3415,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
     ) -> Optional[Any]:
         if not bool(getattr(self._cfg, "auto_retry_fp32", False)):
             return None
-        if _pipe_has_quantized_components(pipe):
+        if _pipe_has_quantized_components(pipe) or _pipe_is_own(pipe):
             return None
         torch = _lazy_import_torch()
         device = self._effective_device(torch)
@@ -3266,6 +3522,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 if progress_callback is not None:
                     call_kwargs["__abstractvision_progress_callback"] = progress_callback
                     call_kwargs["__abstractvision_progress_total_steps"] = total_steps
+                if _pipe_is_own(pipe) and request.cancel_event is not None:
+                    call_kwargs["__abstractvision_cancel_event"] = request.cancel_event
                 out, had_invalid_cast = self._pipe_call(pipe, call_kwargs)
             except Exception as e:
                 out2 = self._maybe_retry_on_dtype_mismatch(
@@ -3387,18 +3645,26 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             )
 
             img = self._pil_from_bytes(request.image)
-            image_input: Any = (
-                [img] if request.mask is None and self._needs_list_wrapped_i2i_image(pipe) else img
-            )
+            own_pipeline = _pipe_is_own(pipe)
+            if own_pipeline:
+                # The source and the reference images, in order.
+                image_input: Any = [img] + [
+                    self._pil_from_bytes(_read_image_input(value))
+                    for value in _reference_image_values(request.reference_images)
+                ]
+            else:
+                image_input = (
+                    [img] if request.mask is None and self._needs_list_wrapped_i2i_image(pipe) else img
+                )
             kwargs: Dict[str, Any] = {"prompt": request.prompt, "image": image_input}
             # Some modern edit pipelines (notably Qwen Image Edit) default to ~1MP output when
             # `width`/`height` are omitted, which can blow up memory unexpectedly. When the pipeline
             # supports explicit `width`/`height` and the caller didn't supply them, default to the
-            # input image dimensions.
+            # input image dimensions. A pipeline of our own sizes its canvas from the first image.
             try:
                 extra = request.extra if isinstance(request.extra, dict) else {}
-                wants_width = call_params is None or "width" in call_params
-                wants_height = call_params is None or "height" in call_params
+                wants_width = not own_pipeline and (call_params is None or "width" in call_params)
+                wants_height = not own_pipeline and (call_params is None or "height" in call_params)
                 has_width = isinstance(extra, dict) and extra.get("width") is not None
                 has_height = isinstance(extra, dict) and extra.get("height") is not None
                 in_w, in_h = img.size
@@ -3434,6 +3700,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 if progress_callback is not None:
                     call_kwargs["__abstractvision_progress_callback"] = progress_callback
                     call_kwargs["__abstractvision_progress_total_steps"] = total_steps
+                if _pipe_is_own(pipe) and request.cancel_event is not None:
+                    call_kwargs["__abstractvision_cancel_event"] = request.cancel_event
                 out, had_invalid_cast = self._pipe_call(pipe, call_kwargs)
             except Exception as e:
                 out2 = self._maybe_retry_on_dtype_mismatch(

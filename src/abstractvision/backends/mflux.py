@@ -84,14 +84,15 @@ from .base_backend import (
     raise_if_cancelled,
     request_int,
 )
+from .flux3_defaults import Flux3Defaults
 
 logger = logging.getLogger(__name__)
 
 MLX_GEN_RUNTIME = "mlx-gen"
 MFLUX_PROVIDER = "mflux"
 # The mlx-gen releases this AbstractVision runs: >=MLX_GEN_VERSION_FLOOR, <MLX_GEN_VERSION_CEILING.
-MLX_GEN_VERSION_FLOOR = "0.40.4"
-MLX_GEN_VERSION_CEILING = "0.41.0"
+MLX_GEN_VERSION_FLOOR = "0.41.0"
+MLX_GEN_VERSION_CEILING = "0.42.0"
 # On macOS: MLX 0.31.0 to 0.32.3 free a 3D convolution's padding buffer before the Metal command that reads it,
 # which can end a run with an "invalid resource" error during a decode.
 MLX_VERSION_FLOOR = "0.32.4"
@@ -647,6 +648,11 @@ class _MFluxModelDef:
     default_guidance_2: Optional[float] = None
     default_flow_shift: Optional[float] = None
 
+    @property
+    def takes_guidance(self) -> bool:
+        # Neither a fixed guidance nor an override: a guidance-distilled model, which takes none.
+        return self.supports_guidance_override or self.default_guidance is not None
+
 
 _MFLUX_MODELS: Dict[str, _MFluxModelDef] = {
     "flux2-klein-4b": _MFluxModelDef(
@@ -686,6 +692,28 @@ _MFLUX_MODELS: Dict[str, _MFluxModelDef] = {
         default_steps=50,
         default_guidance=1.5,
         supports_negative_prompt=False,
+        supports_guidance_override=True,
+        image_edit_catalog_rank=40,
+    ),
+    # FLUX.3 Klein: one class (Flux3Klein) for text-to-image and edits with up to 10 pictures. The distilled
+    # checkpoint takes no guidance and no negative prompt.
+    Flux3Defaults.KLEIN.key: _MFluxModelDef(
+        key=Flux3Defaults.KLEIN.key,
+        config_method="flux3_image_klein",
+        family="flux3",
+        default_steps=Flux3Defaults.KLEIN.steps,
+        default_guidance=Flux3Defaults.KLEIN.guidance,
+        supports_negative_prompt=False,
+        supports_guidance_override=False,
+        image_edit_catalog_rank=40,
+    ),
+    Flux3Defaults.KLEIN_BASE.key: _MFluxModelDef(
+        key=Flux3Defaults.KLEIN_BASE.key,
+        config_method="flux3_image_klein_base",
+        family="flux3",
+        default_steps=Flux3Defaults.KLEIN_BASE.steps,
+        default_guidance=Flux3Defaults.KLEIN_BASE.guidance,
+        supports_negative_prompt=True,
         supports_guidance_override=True,
         image_edit_catalog_rank=40,
     ),
@@ -935,6 +963,14 @@ _KNOWN_MODEL_ALIASES: Dict[str, str] = {
     "flux2-klein-base-9b": "flux2-klein-base-9b",
     "flux-klein-base-9b": "flux2-klein-base-9b",
     "klein-base-9b": "flux2-klein-base-9b",
+    Flux3Defaults.KLEIN.repo_id.lower(): Flux3Defaults.KLEIN.key,
+    Flux3Defaults.KLEIN.key: Flux3Defaults.KLEIN.key,
+    "flux3-klein": Flux3Defaults.KLEIN.key,
+    "flux-3-image-klein": Flux3Defaults.KLEIN.key,
+    Flux3Defaults.KLEIN_BASE.repo_id.lower(): Flux3Defaults.KLEIN_BASE.key,
+    Flux3Defaults.KLEIN_BASE.key: Flux3Defaults.KLEIN_BASE.key,
+    "flux3-klein-base": Flux3Defaults.KLEIN_BASE.key,
+    "flux-3-image-klein-base": Flux3Defaults.KLEIN_BASE.key,
     "tongyi-mai/z-image": "z-image",
     "abstractframework/z-image-4bit": "z-image",
     "abstractframework/z-image-8bit": "z-image",
@@ -1074,6 +1110,8 @@ _MFLUX_BASE_MODEL_REGISTRY_IDS: Dict[str, str] = {
     "flux2-klein-9b": "black-forest-labs/FLUX.2-klein-9B",
     "flux2-klein-base-4b": "black-forest-labs/FLUX.2-klein-base-4B",
     "flux2-klein-base-9b": "black-forest-labs/FLUX.2-klein-base-9B",
+    Flux3Defaults.KLEIN.key: Flux3Defaults.KLEIN.repo_id,
+    Flux3Defaults.KLEIN_BASE.key: Flux3Defaults.KLEIN_BASE.repo_id,
     "bonsai-image-ternary": "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
     "bonsai-image-binary": "prism-ml/bonsai-image-binary-4B-mlx-1bit",
     "qwen-image": "Qwen/Qwen-Image-2512",
@@ -1102,6 +1140,8 @@ _MFLUX_BASE_MODEL_FALLBACK_TASKS: Dict[str, Tuple[str, ...]] = {
     "flux2-klein-9b": ("image_to_image", "text_to_image"),
     "flux2-klein-base-4b": ("image_to_image", "text_to_image"),
     "flux2-klein-base-9b": ("image_to_image", "text_to_image"),
+    Flux3Defaults.KLEIN.key: ("image_to_image", "text_to_image"),
+    Flux3Defaults.KLEIN_BASE.key: ("image_to_image", "text_to_image"),
     "bonsai-image-ternary": ("text_to_image",),
     "bonsai-image-binary": ("text_to_image",),
     "qwen-image": ("image_to_image", "text_to_image"),
@@ -1141,6 +1181,8 @@ _MFLUX_RUNTIME_ALLOWED_TASKS: Dict[str, Tuple[str, ...]] = {
     "flux2-klein-9b": ("image_to_image", "text_to_image"),
     "flux2-klein-base-4b": ("image_to_image", "text_to_image"),
     "flux2-klein-base-9b": ("image_to_image", "text_to_image"),
+    Flux3Defaults.KLEIN.key: ("image_to_image", "text_to_image"),
+    Flux3Defaults.KLEIN_BASE.key: ("image_to_image", "text_to_image"),
     "bonsai-image-ternary": ("text_to_image",),
     "bonsai-image-binary": ("text_to_image",),
     "qwen-image": ("image_to_image", "text_to_image"),
@@ -1162,6 +1204,47 @@ _MFLUX_RUNTIME_ALLOWED_TASKS: Dict[str, Tuple[str, ...]] = {
     WAN_VACE_MODEL_KEY: ("video_to_video",),
     **{key: ("image_to_video", "text_to_video") for key in MINIMAX_H3_MODEL_KEYS},
 }
+
+
+@dataclass(frozen=True)
+class _FamilyRequestRules:
+    """What a family's engine class accepts beyond its capability rows, checked before anything loads.
+
+    `min_steps`: a request asking for fewer runs this many. `min_guidance`: a lower guidance_scale is
+    refused. `takes_scheduler`: whether `extra["scheduler"]` reaches the class (refused otherwise).
+    `sizes_on_grid`: a width or height off the row's `dimension_multiple` is refused instead of reaching
+    the class. `refuses_unused_negative_prompt`: a negative prompt the route takes none of is refused by
+    name instead of dropped.
+    """
+
+    min_steps: int = 1
+    min_guidance: Optional[float] = None
+    takes_scheduler: bool = True
+    sizes_on_grid: bool = False
+    refuses_unused_negative_prompt: bool = False
+
+
+_FAMILY_REQUEST_RULES: Dict[str, _FamilyRequestRules] = {
+    "flux2": _FamilyRequestRules(min_steps=2),
+    # Flux3Klein.generate_image has no scheduler parameter and refuses these sizes and guidances itself.
+    "flux3": _FamilyRequestRules(
+        min_steps=2,
+        min_guidance=1.0,
+        takes_scheduler=False,
+        sizes_on_grid=True,
+        refuses_unused_negative_prompt=True,
+    ),
+}
+_DEFAULT_REQUEST_RULES = _FamilyRequestRules()
+
+
+def _family_request_rules(model_def: _MFluxModelDef) -> _FamilyRequestRules:
+    return _FAMILY_REQUEST_RULES.get(model_def.family, _DEFAULT_REQUEST_RULES)
+
+
+def _default_route_row(rows: Sequence[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    # The row a task runs when no option selects another: the engine's default for the task, else its first.
+    return next((row for row in rows if row.get("default_for_task")), rows[0]) if rows else None
 
 
 def _memory_mode_constraint(memory_modes: Sequence[str]) -> Dict[str, Any]:
@@ -1277,12 +1360,22 @@ def _mflux_parameter_metadata(
         "memory_mode": MEMORY_MODE_DEFAULT,
     }
     constraints: Dict[str, Any] = {"memory_mode": _memory_mode_constraint(memory_modes)}
+    rules = _family_request_rules(model_def)
     if model_def.default_guidance is not None:
         defaults["guidance_scale"] = float(model_def.default_guidance)
-    if model_def.family == "flux2":
-        constraints["steps"] = {"min": 2}
+    if rules.min_steps > 1:
+        constraints["steps"] = {"min": rules.min_steps}
     if not model_def.supports_guidance_override and model_def.default_guidance is not None:
         constraints["guidance_scale"] = {"const": float(model_def.default_guidance)}
+    if not model_def.takes_guidance:
+        constraints["guidance_scale"] = {"supported": False}
+    elif rules.min_guidance is not None:
+        constraints["guidance_scale"] = {"min": rules.min_guidance}
+    text_row = _default_route_row((route_capabilities or {}).get("text_to_image") or ())
+    multiple = text_row.get("dimension_multiple") if text_row is not None else None
+    if rules.sizes_on_grid and isinstance(multiple, int) and multiple > 0:
+        constraints["width"] = {"multiple_of": multiple}
+        constraints["height"] = {"multiple_of": multiple}
     negative_prompt = _negative_prompt_constraint(model_def, route_capabilities or {})
     if negative_prompt is not None:
         constraints["negative_prompt"] = negative_prompt
@@ -1579,6 +1672,17 @@ def _lazy_import_mflux_bonsai() -> Any:
     return BonsaiImage
 
 
+def _lazy_import_mflux_flux3() -> Any:
+    try:
+        from mflux.models.flux3.variants import Flux3Klein  # type: ignore
+    except Exception as e:
+        raise OptionalDependencyMissingError(
+            f"MLX-Gen FLUX.3 generation requires mlx-gen>={MLX_GEN_VERSION_FLOOR}. "
+            'Install/upgrade it with `pip install "abstractvision[mlx-gen]"`.'
+        ) from e
+    return Flux3Klein
+
+
 def _lazy_import_mflux_wan() -> Any:
     try:
         from mflux.models.wan.variants import Wan2_2_TI2V  # type: ignore
@@ -1818,6 +1922,22 @@ def _checked_keyframe_size(image: Any, *, field: str = "image") -> Tuple[int, in
         raise ValueError(f"{field} could not be decoded as a picture: not an image format Pillow reads.") from None
     except (OSError, ValueError, SyntaxError) as e:
         raise ValueError(f"{field} could not be decoded as a picture: {e}") from None
+
+
+def _oriented_picture_size(image: Any) -> Optional[Tuple[int, int]]:
+    """A picture's (width, height) as displayed (its EXIF orientation applied), read from its header; None
+    when it cannot be read."""
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(memoryview(image).tobytes())) as img:
+            width, height = img.size
+            # Orientations 5 to 8 turn the picture a quarter: its displayed sides swap.
+            if img.getexif().get(0x0112) in (5, 6, 7, 8):
+                return int(height), int(width)
+            return int(width), int(height)
+    except Exception:
+        return None
 
 
 def _checked_video_mask(mask: Any) -> None:
@@ -3013,6 +3133,10 @@ def _legacy_base_model_match(value: Any) -> Optional[str]:
         or "wan-video" in s
     ):
         return WAN_TI2V_MODEL_KEY
+    # FLUX.3 by the names mlx-gen gives it (base before distilled), before the "klein" names of FLUX.2.
+    flux3 = Flux3Defaults.checkpoint_for(s)
+    if flux3 is not None:
+        return flux3.key
     if "klein-base-4b" in s or "kleinbase4b" in s:
         return "flux2-klein-base-4b"
     if "klein-base-9b" in s or "kleinbase9b" in s:
@@ -4523,6 +4647,9 @@ class MFluxVisionBackend(VisionBackend):
             cls = _Flux2KleinEdit if model_variant == "flux2-edit" else Flux2Klein
         elif model_def.family == "bonsai":
             cls = _lazy_import_mflux_bonsai()
+        elif model_def.family == "flux3":
+            # One class for text-to-image and edits: every route runs on the "default" instance.
+            cls = _lazy_import_mflux_flux3()
         elif model_def.family == "z-image":
             cls = ZImage if model_def.key == "z-image" else (ZImageTurbo or ZImage)
         elif model_def.family == "qwen" and controlnet_model:
@@ -4898,6 +5025,11 @@ class MFluxVisionBackend(VisionBackend):
         if control_route is not None and control_strength is None:
             control_strength = _mlx_gen_default_controlnet_strength()
         model_def = self._resolved_model_def()
+        rules = _family_request_rules(model_def)
+        row = control_route.row if control_route is not None else _default_route_row(self._route_rows("text_to_image"))
+        self._refuse_lora_adapters_the_row_lacks(model_def, request, row)
+        self._refuse_scheduler_the_class_lacks(model_def, request.extra)
+        self._refuse_sizes_off_the_grid(model_def, row, width=request.width, height=request.height)
         adapter_defaults = recommended_lora_request_overrides(
             request.lora_adapters,
             extra=request.extra,
@@ -4909,8 +5041,7 @@ class MFluxVisionBackend(VisionBackend):
             if request.steps is not None
             else int(adapter_defaults.get("steps") or model_def.default_steps)
         )
-        if model_def.family == "flux2" and steps < 2:
-            steps = 2
+        steps = max(steps, rules.min_steps)
         guidance = (
             float(request.guidance_scale)
             if request.guidance_scale is not None
@@ -4921,11 +5052,10 @@ class MFluxVisionBackend(VisionBackend):
             and model_def.default_guidance is not None
         ):
             guidance = float(model_def.default_guidance)
-        negative_prompt = request.negative_prompt
-        if negative_prompt and not self._takes_negative_prompt(
-            model_def, "text_to_image", control_route.row if control_route is not None else None
-        ):
-            negative_prompt = None
+        guidance = self._guidance_the_model_takes(model_def, guidance)
+        negative_prompt = self._negative_prompt_the_route_takes(
+            model_def, "text_to_image", row, request.negative_prompt
+        )
         return replace(
             request,
             steps=steps,
@@ -4951,6 +5081,8 @@ class MFluxVisionBackend(VisionBackend):
         # The mode and options are checked before the model is resolved, which may download it.
         request, _mode = self.resolve_memory_request(request, task="image_to_image")
         model_def = self._resolved_model_def()
+        rules = _family_request_rules(model_def)
+        self._refuse_scheduler_the_class_lacks(model_def, request.extra)
         adapter_defaults = recommended_lora_request_overrides(
             request.lora_adapters,
             extra=request.extra,
@@ -4962,8 +5094,7 @@ class MFluxVisionBackend(VisionBackend):
             if request.steps is not None
             else int(adapter_defaults.get("steps") or model_def.default_steps)
         )
-        if model_def.family == "flux2" and steps < 2:
-            steps = 2
+        steps = max(steps, rules.min_steps)
         guidance = (
             float(request.guidance_scale)
             if request.guidance_scale is not None
@@ -4984,11 +5115,11 @@ class MFluxVisionBackend(VisionBackend):
         if route is not None and route.route.keeps_request_guidance:
             # Unset stays unset: the engine class applies its own default guidance.
             guidance = float(request.guidance_scale) if request.guidance_scale is not None else None
-        negative_prompt = request.negative_prompt
-        if negative_prompt and not self._takes_negative_prompt(
-            model_def, "image_to_image", route.row if route is not None else None
-        ):
-            negative_prompt = None
+        guidance = self._guidance_the_model_takes(model_def, guidance)
+        row = route.row if route is not None else _default_route_row(self._route_rows("image_to_image"))
+        negative_prompt = self._negative_prompt_the_route_takes(
+            model_def, "image_to_image", row, request.negative_prompt
+        )
 
         # `strength`, image_strength's 0.3.37 spelling in `extra`: kept as 0.3.37 read it (clamped to
         # [0, 1], dropped when it is not a number) for the latent runs (`_latent_image_strength`).
@@ -5008,6 +5139,15 @@ class MFluxVisionBackend(VisionBackend):
                     extra[key] = int(extra[key])
                 except Exception:
                     extra.pop(key, None)
+        # One picture: the engine keeps it whole and crops the result back to its size, which a request may name.
+        single_picture = not reference_images and not self._extra_reference_values(extra)
+        self._refuse_sizes_off_the_grid(
+            model_def,
+            row,
+            width=extra.get("width"),
+            height=extra.get("height"),
+            source=request.image if single_picture else None,
+        )
         return replace(
             request,
             steps=steps,
@@ -5024,11 +5164,114 @@ class MFluxVisionBackend(VisionBackend):
         # The row of the route the request runs decides: the planner's selection, else the task's
         # default row. A model the engine publishes no rows for keeps the model definition's answer.
         if row is None:
-            rows = self._route_rows(task)
-            row = next((r for r in rows if r.get("default_for_task")), rows[0]) if rows else None
+            row = _default_route_row(self._route_rows(task))
         if row is None:
             return model_def.supports_negative_prompt
         return bool(row.get("supports_negative_prompt"))
+
+    def _negative_prompt_the_route_takes(
+        self,
+        model_def: _MFluxModelDef,
+        task: str,
+        row: Optional[Mapping[str, Any]],
+        negative_prompt: Optional[str],
+    ) -> Optional[str]:
+        # A negative prompt the route takes none of is dropped, or refused by name where the family says so.
+        if not negative_prompt or self._takes_negative_prompt(model_def, task, row):
+            return negative_prompt
+        if _family_request_rules(model_def).refuses_unused_negative_prompt:
+            raise CapabilityNotSupportedError(
+                f"MLX-Gen {model_def.key} takes no negative_prompt.", field="negative_prompt", supported=()
+            )
+        return None
+
+    @staticmethod
+    def _guidance_the_model_takes(model_def: _MFluxModelDef, guidance: Optional[float]) -> Optional[float]:
+        """`guidance` as the run passes it. A guidance-distilled model takes none: unset, or 1.0 (no guidance),
+        is accepted and never sent; any other value is refused (`field="guidance_scale"`), as is a value below
+        the family's minimum."""
+        if guidance is None:
+            return None
+        if model_def.takes_guidance:
+            floor = _family_request_rules(model_def).min_guidance
+            if floor is not None and _request_number("guidance_scale", guidance, label="MLX-Gen") < floor:
+                raise CapabilityNotSupportedError(
+                    f"MLX-Gen {model_def.key} takes a guidance_scale of at least {floor} "
+                    f"({floor} runs without classifier-free guidance), got {guidance!r}.",
+                    field="guidance_scale",
+                    supported=(),
+                )
+            return guidance
+        if _request_number("guidance_scale", guidance, label="MLX-Gen") != 1.0:
+            raise CapabilityNotSupportedError(
+                f"MLX-Gen {model_def.key} is guidance-distilled and takes no guidance_scale "
+                f"(leave it unset, or 1.0), got {guidance!r}.",
+                field="guidance_scale",
+                supported=(),
+            )
+        return None
+
+    def _refuse_lora_adapters_the_row_lacks(
+        self, model_def: _MFluxModelDef, request: Any, row: Optional[Mapping[str, Any]]
+    ) -> None:
+        # The families the planner routes read LoRA support from the engine's row, on text_to_image as on their
+        # edits (`mlx_gen_routes.resolve_image_route`). The request's adapters, or the backend's configured ones.
+        if model_def.family not in mlx_gen_routes.PLANNED_IMAGE_TO_IMAGE_FAMILIES or row is None:
+            return
+        if row.get("supports_lora", True) or not self._effective_request_lora_adapters(request):
+            return
+        raise CapabilityNotSupportedError(
+            f"MLX-Gen's {row.get('id') or 'text_to_image'} route takes no LoRA adapters for {model_def.key}.",
+            field="lora_adapters",
+            supported=(),
+        )
+
+    @staticmethod
+    def _refuse_scheduler_the_class_lacks(model_def: _MFluxModelDef, extra: Optional[Mapping[str, Any]]) -> None:
+        if _family_request_rules(model_def).takes_scheduler or (extra or {}).get("scheduler") is None:
+            return
+        raise CapabilityNotSupportedError(
+            f"MLX-Gen {model_def.key} samples with its own scheduler; extra['scheduler'] does not apply.",
+            field="scheduler",
+            supported=(),
+        )
+
+    @staticmethod
+    def _refuse_sizes_off_the_grid(
+        model_def: _MFluxModelDef,
+        row: Optional[Mapping[str, Any]],
+        *,
+        width: Any,
+        height: Any,
+        source: Optional[bytes] = None,
+    ) -> None:
+        """Refuse a width or height off the row's `dimension_multiple` where the family's class would.
+
+        `source`: the one picture of an edit, whose own size the class accepts on or off the grid (it keeps the
+        picture whole and crops the result back to it). A source this cannot read is left to the class.
+        """
+        multiple = row.get("dimension_multiple") if row is not None else None
+        if not _family_request_rules(model_def).sizes_on_grid or not isinstance(multiple, int) or multiple <= 0:
+            return
+        sizes = {
+            name: request_int(name, value, label="MLX-Gen")
+            for name, value in (("width", width), ("height", height))
+            if value is not None
+        }
+        off_grid = [name for name, value in sizes.items() if value <= 0 or value % multiple]
+        if not off_grid:
+            return
+        if source is not None and len(sizes) == 2:
+            own_size = _oriented_picture_size(source)
+            if own_size is None or own_size == (sizes["width"], sizes["height"]):
+                return
+        name = off_grid[0]
+        raise CapabilityNotSupportedError(
+            f"MLX-Gen {model_def.key} {name} must be a positive multiple of {multiple}, got {sizes[name]}"
+            + (" (or, for an edit of one picture, that picture's own size)." if source is not None else "."),
+            field=name,
+            supported=(),
+        )
 
     @staticmethod
     def _checked_image_strength(value: Any, extra: Mapping[str, Any]) -> Optional[float]:
@@ -6551,15 +6794,18 @@ class MFluxVisionBackend(VisionBackend):
                     f"and FIBO Edit routes, not {model_def.family!r}.",
                     field="mask",
                 )
-        if model_def.family not in {"flux2", "qwen-edit", "ernie-image", "fibo", "fibo-edit"}:
+        if model_def.family not in {"flux2", "flux3", "qwen-edit", "ernie-image", "fibo", "fibo-edit"}:
             raise CapabilityNotSupportedError(
-                "MLX-Gen image_to_image is implemented for FLUX.2, Qwen Image Edit, "
+                "MLX-Gen image_to_image is implemented for FLUX.2, FLUX.3, Qwen Image Edit, "
                 f"ERNIE Image Turbo, and FIBO models today (got {model_def.family!r})."
             )
 
         extra = dict(request.extra or {})
         gen_request = self._edit_generation_request(request, memory_plan, effective_loras)
         width, height = gen_request.width, gen_request.height
+        if model_def.family == "flux3":
+            # Without a size the engine generates on the first picture's canvas and crops back to it.
+            width, height = extra.get("width"), extra.get("height")
 
         suffix = self._sniff_image_suffix(request.image)
         with tempfile.NamedTemporaryFile(mode="wb", suffix=suffix, delete=False) as fp:
@@ -6573,7 +6819,7 @@ class MFluxVisionBackend(VisionBackend):
                 fp.write(request.mask)
         tmp_extra_paths: List[Path] = []
         try:
-            if model_def.family in {"flux2", "qwen-edit", "fibo-edit"}:
+            if model_def.family in {"flux2", "flux3", "qwen-edit", "fibo-edit"}:
                 seed = (
                     int(request.seed)
                     if request.seed is not None
@@ -6592,9 +6838,9 @@ class MFluxVisionBackend(VisionBackend):
                 for value in request.reference_images:
                     self._append_reference_image_value(image_paths, tmp_extra_paths, value)
                 self._extend_reference_image_paths(extra, image_paths, tmp_extra_paths)
-                if len(image_paths) > 1 and model_def.family not in {"flux2", "qwen-edit"}:
+                if len(image_paths) > 1 and model_def.family not in {"flux2", "flux3", "qwen-edit"}:
                     raise CapabilityNotSupportedError(
-                        "MLX-Gen multi-reference image edits are supported for FLUX.2 and "
+                        "MLX-Gen multi-reference image edits are supported for FLUX.2, FLUX.3 and "
                         f"Qwen Image Edit models, not {model_def.family!r}."
                     )
                 if tmp_mask_path is not None and len(image_paths) != 1:
@@ -6606,7 +6852,7 @@ class MFluxVisionBackend(VisionBackend):
                     "prompt": str(request.prompt),
                     "num_inference_steps": steps,
                 }
-                if model_def.family in {"flux2", "qwen-edit"}:
+                if model_def.family in {"flux2", "flux3", "qwen-edit"}:
                     kwargs["image_paths"] = image_paths
                     if model_def.family == "qwen-edit" and tmp_mask_path is not None:
                         kwargs["mask_path"] = str(tmp_mask_path)

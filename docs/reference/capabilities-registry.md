@@ -134,7 +134,7 @@ Examples of additive `params` metadata used in this repo:
 - `const`: backend forces a model-specific fixed value
 - `min`: backend clamps the value upward
 - `multiple_of`: backend rounds dimensions to a required multiple
-- `supported: false`: backend drops an unsupported optional parameter
+- `supported: false`: backend drops an unsupported optional parameter, or refuses it where a value would change the result (FLUX.3 Image Klein refuses a negative prompt and a guidance scale other than 1.0 on the distilled model)
 - `auto_derived_from_input: true`: image-edit backends can infer a missing size from the input image
 
 ### Downloads (optional)
@@ -159,6 +159,30 @@ Some models include a `downloads` list to document what AbstractVision considers
   carry it. `gated` says only whether the Hub asks for the licence to be accepted.
 
 Download sizes are not stored: `download` and `download --dry-run` read them from the Hub listing.
+
+### Example: one repository for two engines (FLUX.3 Image Klein)
+
+`black-forest-labs/flux-3-image-klein` (distilled) and `black-forest-labs/flux-3-image-klein-base` are two entries
+whose `downloads` each list two rows on the same official repository: an `engine: "mlx-gen"`, `target: "mlx"` row
+and an `engine: "diffusers"`, `target: "diffusers"` row, both `bits: 16`, `source: "official"` and `gated: true`. A
+single download of the repository serves both engines; `--provider mlx-gen` or `--provider diffusers` picks the row,
+and the host's target order picks one when neither is named. The Diffusers row fetches the `transformer/`, `vae/` and
+`text_encoder/` folders with `modular_model_index.json` and the licence and card files, not the single-file weights
+at the repository root, `variants/` or the prompt upsampler repository.
+
+Licence fields: `license: "flux-kommunity-license"` and `license_name: "FLUX Kommunity License v1.0"`. The `notes`
+summarise the terms the catalog relies on: gated on Hugging Face (accept the licence on the repository page while
+logged in); non-commercial use only, except that a user or organisation under US$5M of gross annual revenue
+(affiliates included) may use the outputs commercially, and must then filter content or review outputs before
+release, and disclose that they were made with AI where the law requires it (licence sections 1.e, 2.a, 2.b, 2.e).
+The notes also say that the model expects a full scene caption.
+
+Task params: both tasks take `width` and `height` as `multiple_of: 16` (text-to-image default 1024), `steps` with
+`min: 2` (default 16 distilled, 50 base) and, on the distilled entry, `guidance_scale` and `negative_prompt` with
+`supported: false`; the base entry defaults `guidance_scale` to 3.5. `image_to_image` describes `reference_images`
+(up to 9 after `image`, 10 images in all) and the default size of an edit. For FLUX.3, `multiple_of` is enforced
+rather than rounded wherever the engine would not run the size: MLX-Gen refuses an off-grid size, and both engines
+refuse an off-grid edit size unless it is the size of a single source image; only Diffusers text-to-image rounds up.
 
 This metadata is descriptive, but in this repo it is maintained to align with the curated
 download surfaces exposed by `abstractvision catalog`, `abstractvision model-presets`, and

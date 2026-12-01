@@ -1438,6 +1438,236 @@
         }
       }
     },
+    "black-forest-labs/flux-3-image-klein": {
+      "provider": "huggingface",
+      "license": "flux-kommunity-license",
+      "license_name": "FLUX Kommunity License v1.0",
+      "notes": "FLUX.3 Image Klein (distilled). FLUX Kommunity License v1.0, gated on Hugging Face: accept the licence on the repository page while logged in. Non-commercial use only, except that a user or organisation under US$5M gross annual revenue (affiliates included) may use the outputs commercially; it must then filter content or review outputs before release, and disclose that they were made with AI where the law requires it (licence sections 1.e, 2.a, 2.b, 2.e). Text-to-image and reference-image editing (up to 10 images). 16 steps; no classifier-free guidance (guidance_scale is not supported) and no negative prompt. Expects a full scene caption: describe the subjects, setting, lighting and composition rather than a few keywords.",
+      "downloads": [
+        {
+          "key": "flux3-image-klein",
+          "engine": "mlx-gen",
+          "target": "mlx",
+          "bits": 16,
+          "repo_id": "black-forest-labs/flux-3-image-klein",
+          "source": "official",
+          "notes": "Official repository; MLX-Gen reads its transformer, VAE and text encoder folders.",
+          "gated": true
+        },
+        {
+          "key": "flux3-image-klein",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 16,
+          "repo_id": "black-forest-labs/flux-3-image-klein",
+          "source": "official",
+          "notes": "Official repository; the Diffusers backend reads its transformer, VAE and text encoder folders (the snapshot is recognised by its transformer configuration, which names Flux3Transformer2DModel). The single-file weights at the root, variants/ and the prompt upsampler repository are not downloaded.",
+          "gated": true
+        }
+      ],
+      "tasks": {
+        "text_to_image": {
+          "inputs": [
+            "text"
+          ],
+          "outputs": [
+            "image"
+          ],
+          "params": {
+            "prompt": {
+              "required": true
+            },
+            "negative_prompt": {
+              "required": false,
+              "supported": false
+            },
+            "width": {
+              "required": false,
+              "default": 1024,
+              "multiple_of": 16
+            },
+            "height": {
+              "required": false,
+              "default": 1024,
+              "multiple_of": 16
+            },
+            "steps": {
+              "required": false,
+              "default": 16,
+              "min": 2
+            },
+            "guidance_scale": {
+              "required": false,
+              "supported": false
+            },
+            "seed": {
+              "required": false
+            }
+          }
+        },
+        "image_to_image": {
+          "inputs": [
+            "image",
+            "text"
+          ],
+          "outputs": [
+            "image"
+          ],
+          "params": {
+            "prompt": {
+              "required": true
+            },
+            "image": {
+              "required": true
+            },
+            "reference_images": {
+              "required": false,
+              "description": "Additional reference images after `image`, in order: up to 9, 10 images in all."
+            },
+            "width": {
+              "required": false,
+              "multiple_of": 16,
+              "description": "Default: the width of `image` on a 16-pixel grid, fitted under 4 megapixels (1 megapixel with reference_images)."
+            },
+            "height": {
+              "required": false,
+              "multiple_of": 16,
+              "description": "Default: the height of `image` on a 16-pixel grid, fitted under 4 megapixels (1 megapixel with reference_images)."
+            },
+            "negative_prompt": {
+              "required": false,
+              "supported": false
+            },
+            "steps": {
+              "required": false,
+              "default": 16,
+              "min": 2
+            },
+            "guidance_scale": {
+              "required": false,
+              "supported": false
+            },
+            "seed": {
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    "black-forest-labs/flux-3-image-klein-base": {
+      "provider": "huggingface",
+      "license": "flux-kommunity-license",
+      "license_name": "FLUX Kommunity License v1.0",
+      "notes": "FLUX.3 Image Klein Base (undistilled). FLUX Kommunity License v1.0, gated on Hugging Face: accept the licence on the repository page while logged in. Non-commercial use only, except that a user or organisation under US$5M gross annual revenue (affiliates included) may use the outputs commercially; it must then filter content or review outputs before release, and disclose that they were made with AI where the law requires it (licence sections 1.e, 2.a, 2.b, 2.e). Text-to-image and reference-image editing (up to 10 images). 50 steps with classifier-free guidance 3.5 and a negative prompt. Expects a full scene caption: describe the subjects, setting, lighting and composition rather than a few keywords.",
+      "downloads": [
+        {
+          "key": "flux3-image-klein-base",
+          "engine": "mlx-gen",
+          "target": "mlx",
+          "bits": 16,
+          "repo_id": "black-forest-labs/flux-3-image-klein-base",
+          "source": "official",
+          "notes": "Official repository; MLX-Gen reads its transformer, VAE and text encoder folders.",
+          "gated": true
+        },
+        {
+          "key": "flux3-image-klein-base",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 16,
+          "repo_id": "black-forest-labs/flux-3-image-klein-base",
+          "source": "official",
+          "notes": "Official repository; the Diffusers backend reads its transformer, VAE and text encoder folders (the snapshot is recognised by its transformer configuration, which names Flux3Transformer2DModel). The single-file weights at the root, variants/ and the prompt upsampler repository are not downloaded.",
+          "gated": true
+        }
+      ],
+      "tasks": {
+        "text_to_image": {
+          "inputs": [
+            "text"
+          ],
+          "outputs": [
+            "image"
+          ],
+          "params": {
+            "prompt": {
+              "required": true
+            },
+            "negative_prompt": {
+              "required": false
+            },
+            "width": {
+              "required": false,
+              "default": 1024,
+              "multiple_of": 16
+            },
+            "height": {
+              "required": false,
+              "default": 1024,
+              "multiple_of": 16
+            },
+            "steps": {
+              "required": false,
+              "default": 50,
+              "min": 2
+            },
+            "guidance_scale": {
+              "required": false,
+              "default": 3.5
+            },
+            "seed": {
+              "required": false
+            }
+          }
+        },
+        "image_to_image": {
+          "inputs": [
+            "image",
+            "text"
+          ],
+          "outputs": [
+            "image"
+          ],
+          "params": {
+            "prompt": {
+              "required": true
+            },
+            "image": {
+              "required": true
+            },
+            "reference_images": {
+              "required": false,
+              "description": "Additional reference images after `image`, in order: up to 9, 10 images in all."
+            },
+            "width": {
+              "required": false,
+              "multiple_of": 16,
+              "description": "Default: the width of `image` on a 16-pixel grid, fitted under 4 megapixels (1 megapixel with reference_images)."
+            },
+            "height": {
+              "required": false,
+              "multiple_of": 16,
+              "description": "Default: the height of `image` on a 16-pixel grid, fitted under 4 megapixels (1 megapixel with reference_images)."
+            },
+            "negative_prompt": {
+              "required": false
+            },
+            "steps": {
+              "required": false,
+              "default": 50,
+              "min": 2
+            },
+            "guidance_scale": {
+              "required": false,
+              "default": 3.5
+            },
+            "seed": {
+              "required": false
+            }
+          }
+        }
+      }
+    },
     "genmo/mochi-1-preview": {
       "provider": "huggingface",
       "license": "apache-2.0",

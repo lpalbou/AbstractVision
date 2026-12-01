@@ -15,6 +15,8 @@ ALL_MODELS = [
     "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
     "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
     "prism-ml/bonsai-image-binary-4B-mlx-1bit",
+    "black-forest-labs/flux-3-image-klein",
+    "black-forest-labs/flux-3-image-klein-base",
     "tencent/HunyuanVideo-1.5",
     "genmo/mochi-1-preview",
     "zai-org/CogVideoX-2b",

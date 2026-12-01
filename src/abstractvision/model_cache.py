@@ -5,9 +5,16 @@ import json
 import os
 import shutil
 from pathlib import Path
-from typing import Any, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
+
+from .backends.flux3_defaults import Flux3Defaults
 
 DEFAULT_LEGACY_MODEL_ROOT = Path("~/models")
+
+
+# A `required_files` entry: a glob of files that must exist in the snapshot, or a test of the
+# snapshot folder itself (`is_diffusers_snapshot`).
+SnapshotRequirement = Union[str, Callable[[Path], bool]]
 
 _LEGACY_MODEL_DIR_ENV_KEYS = ("ABSTRACTVISION_MODEL_DIR", "ABSTRACTVISION_MODELS_DIR")
 _LOCAL_MODEL_DIR_ENV_KEYS = (
@@ -406,10 +413,56 @@ def hf_snapshot_missing_indexed_weight_files(snapshot_dir: Path | str) -> List[s
     return missing
 
 
+def is_flux3_snapshot(snapshot_dir: Path | str) -> bool:
+    """Whether a folder is a FLUX.3 snapshot, by its content: its `transformer/config.json` names
+    FLUX.3's transformer class. Such a snapshot has no `model_index.json`; its index, when it has
+    one, is `modular_model_index.json`. The folder's name plays no part."""
+
+    config = _expand_path(snapshot_dir) / "transformer" / "config.json"
+    try:
+        payload = json.loads(config.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return isinstance(payload, dict) and payload.get("_class_name") == Flux3Defaults.TRANSFORMER_CLASS
+
+
+def flux3_snapshot_missing_files(snapshot_dir: Path | str) -> List[str]:
+    """The patterns of `Flux3Defaults.SNAPSHOT_FILES` a FLUX.3 snapshot holds no file for, in that
+    order; empty for a complete one."""
+
+    snapshot = _expand_path(snapshot_dir)
+    return [pattern for pattern in Flux3Defaults.SNAPSHOT_FILES if not snapshot_meets(snapshot, pattern)]
+
+
+def is_diffusers_snapshot(snapshot_dir: Path | str) -> bool:
+    """Whether the Diffusers backend loads a folder: a FLUX.3 snapshot (`is_flux3_snapshot`) holding
+    every file of `Flux3Defaults.SNAPSHOT_FILES`, or a classic pipeline snapshot (`model_index.json`).
+    A modular index alone does not make one: only FLUX.3 has a load path here. Usable as a
+    `required_files` entry."""
+
+    snapshot = _expand_path(snapshot_dir)
+    if is_flux3_snapshot(snapshot):
+        return not flux3_snapshot_missing_files(snapshot)
+    return (snapshot / "model_index.json").is_file()
+
+
+def snapshot_meets(snapshot_dir: Path | str, requirement: SnapshotRequirement) -> bool:
+    """Whether a snapshot meets one `required_files` entry: a test of the folder, or a glob of
+    files of which at least one must exist."""
+
+    snapshot = _expand_path(snapshot_dir)
+    try:
+        if callable(requirement):
+            return bool(requirement(snapshot))
+        return any(path.exists() for path in snapshot.glob(str(requirement)))
+    except Exception:
+        return False
+
+
 def hf_snapshot_is_usable(
     snapshot_dir: Path | str,
     *,
-    required_files: Optional[Sequence[str]] = None,
+    required_files: Optional[Sequence[SnapshotRequirement]] = None,
     require_weight_files: bool = False,
     reject_incomplete: bool = True,
 ) -> bool:
@@ -418,11 +471,8 @@ def hf_snapshot_is_usable(
         return False
     if reject_incomplete and hf_snapshot_has_incomplete_downloads(snapshot):
         return False
-    for pattern in required_files or ():
-        try:
-            if not any(path.exists() for path in snapshot.glob(str(pattern))):
-                return False
-        except Exception:
+    for requirement in required_files or ():
+        if not snapshot_meets(snapshot, requirement):
             return False
     if require_weight_files and not hf_snapshot_has_weight_files(snapshot):
         return False
@@ -454,7 +504,7 @@ def cached_hf_model_sources(
     *,
     cache_dir: Optional[str] = None,
     extra_roots: Optional[Sequence[_RootSpec]] = None,
-    required_files: Optional[Sequence[str]] = None,
+    required_files: Optional[Sequence[SnapshotRequirement]] = None,
     require_weight_files: bool = False,
     reject_incomplete: bool = True,
 ) -> List[str]:
@@ -477,7 +527,7 @@ def incomplete_hf_model_sources(
     *,
     cache_dir: Optional[str] = None,
     extra_roots: Optional[Sequence[_RootSpec]] = None,
-    required_files: Optional[Sequence[str]] = None,
+    required_files: Optional[Sequence[SnapshotRequirement]] = None,
     require_weight_files: bool = False,
     reject_incomplete: bool = True,
 ) -> List[str]:
@@ -543,7 +593,7 @@ def resolve_hf_repo_snapshot(
     cache_dir: Optional[str] = None,
     revision: Optional[str] = None,
     extra_roots: Optional[Sequence[_RootSpec]] = None,
-    required_files: Optional[Sequence[str]] = None,
+    required_files: Optional[Sequence[SnapshotRequirement]] = None,
     require_weight_files: bool = False,
     reject_incomplete: bool = True,
 ) -> Optional[Path]:
@@ -643,7 +693,7 @@ def ensure_hf_repo_snapshot(
     extra_roots: Optional[Sequence[_RootSpec]] = None,
     ref_name: str = "main",
     cleanup_source: bool = True,
-    required_files: Optional[Sequence[str]] = None,
+    required_files: Optional[Sequence[SnapshotRequirement]] = None,
     require_weight_files: bool = False,
     reject_incomplete: bool = True,
 ) -> Optional[Path]:

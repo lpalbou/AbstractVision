@@ -39,12 +39,13 @@ unless you choose the matching extra.
 ### Symptom
 
 - The first MLX-Gen model load raises `OptionalDependencyMissingError`: `The MLX-Gen backend needs
-  mlx-gen>=0.40.4,<0.41.0; mlx-gen <version> is installed` or `The MLX-Gen backend needs mlx>=0.32.4 on
+  mlx-gen>=0.41.0,<0.42.0; mlx-gen <version> is installed` or `The MLX-Gen backend needs mlx>=0.32.4 on
   macOS; mlx <version> is installed`.
 
 ### Likely cause
 
-This release calls mlx-gen 0.40.x, and on macOS needs MLX 0.32.4 or later: MLX 0.31.0 to 0.32.3 can end
+This release calls mlx-gen 0.41.x (0.41.0 is the first release with FLUX.3 Image Klein), and on macOS needs MLX
+0.32.4 or later: MLX 0.31.0 to 0.32.3 can end
 the process with a Metal "invalid resource" error during a MiniMax-H3 decode when the MLX cache is small.
 `pip install -U abstractvision` without the extra upgrades AbstractVision and keeps the mlx-gen and MLX
 already installed, so the backend checks both before it loads a model.
@@ -52,7 +53,7 @@ already installed, so the backend checks both before it loads a model.
 ### Fix
 
 - `pip install -U "abstractvision[mlx-gen]"` (or the profile you installed, such as `abstractvision[apple]`):
-  it installs `mlx-gen>=0.40.4,<0.41.0` and, on macOS, `mlx>=0.32.4`.
+  it installs `mlx-gen>=0.41.0,<0.42.0` and, on macOS, `mlx>=0.32.4`.
 - With the one-line installer, run the same line again.
 
 ### Verify
@@ -94,6 +95,98 @@ abstractvision download qwen-image-edit-2511 --provider diffusers
 
 - `abstractvision catalog --provider diffusers`
 - `abstractvision show-model Qwen/Qwen-Image-Edit-2511`
+
+## FLUX.3 Image Klein download is refused
+
+### Symptom
+
+- `abstractvision download black-forest-labs/flux-3-image-klein` (or `-base`) stops with a message naming the
+  repository page and the FLUX Kommunity License v1.0, or an HTTP 401 or 403.
+
+### Likely cause
+
+Both FLUX.3 Image Klein repositories are gated: the Hub serves their files only to a logged-in account that has
+accepted the FLUX Kommunity License v1.0 on the model page.
+
+### Fix
+
+- Open <https://huggingface.co/black-forest-labs/flux-3-image-klein> (or `-base`) while logged in and accept the
+  licence. Read its terms first: non-commercial use, with commercial use of the outputs allowed to a user or
+  organisation under US$5M of gross annual revenue that filters content or reviews outputs before release and
+  discloses AI generation where the law requires it (`abstractvision show-model` prints the catalog's summary).
+- Authenticate the download: set `HF_TOKEN`, or pass `--token`.
+- Run the same `abstractvision download ... --provider mlx-gen` (or `--provider diffusers`) again; it fetches only
+  what is missing.
+
+### Verify
+
+- `abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen --dry-run` prints the plan
+  without an access error.
+- `abstractvision show-model black-forest-labs/flux-3-image-klein` shows the download as `cached`.
+
+## FLUX.3 on the Diffusers backend: diffusers or transformers too old
+
+### Symptom
+
+- A FLUX.3 Image Klein request on the Diffusers backend raises `OptionalDependencyMissingError` when the model
+  loads: `FLUX.3 needs diffusers >= 0.42.0 (installed <version>) and transformers >= 4.57.0 (installed <version>).
+  Upgrade with: pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'`.
+
+### Likely cause
+
+The FLUX.3 pipeline builds on the network classes `Flux3Transformer2DModel` and `AutoencoderKLFlux2` (Diffusers) and
+`Qwen3VLForConditionalGeneration` (Transformers). The install profiles (`diffusers`, `gpu`, `apple`, ...) keep their
+lower floors (`diffusers>=0.36.0`), so an environment installed from them may predate those classes. The check runs
+before any weight is read.
+
+### Fix
+
+- Run the command the message gives: `pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'`.
+- On Apple silicon, the MLX-Gen backend runs the same model without them: use `--provider mlx-gen` (or the
+  `mlx-gen/` prefix through the AbstractCore plugin).
+
+### Verify
+
+- `python -c "import diffusers, transformers; print(hasattr(diffusers, 'Flux3Transformer2DModel'), hasattr(transformers, 'Qwen3VLForConditionalGeneration'))"`
+  prints `True True`.
+
+## A FLUX.3 snapshot or local folder is not recognised
+
+### Symptom
+
+- `abstractvision show-model black-forest-labs/flux-3-image-klein` reports the download as `incomplete` with one gap
+  per missing part, for example `no vae/*.safetensors` or `no text_encoder/tokenizer.json`; or
+- loading it on the Diffusers backend fails with `Local Diffusers snapshot ... is incomplete: ... (FLUX.3 files are
+  missing (...))`; or
+- a local folder holding FLUX.3 weights is not listed, or does not load as FLUX.3; or
+- on MLX-Gen, a local folder raises `OptionalDependencyMissingError`: `Could not infer MLX-Gen base model. Set
+  vision_mflux_base_model / ABSTRACTVISION_MFLUX_BASE_MODEL.`
+
+### Likely cause
+
+FLUX.3 snapshots have no `model_index.json`. The Diffusers backend recognises one by its content: the folder's
+`transformer/config.json` names `Flux3Transformer2DModel`, whatever the folder is called. A folder without that file
+(an interrupted download, or a copy of only the single-file weights at the repository root, `model.safetensors` and
+`ae.safetensors`) is not a FLUX.3 snapshot; `show-model` reports such a folder as `no model_index.json (and not a
+FLUX.3 snapshot)`. A FLUX.3 snapshot is complete only with all seven parts: `transformer/config.json`,
+`transformer/*.safetensors`, `text_encoder/config.json`, `text_encoder/*.safetensors`, `text_encoder/tokenizer.json`,
+`vae/config.json` and `vae/*.safetensors`. A cached snapshot missing one is `incomplete` on both the MLX-Gen and the
+Diffusers rows, a local folder missing one is not listed, and the Diffusers backend names the missing files before
+any component loads. Whether the weights are the distilled or the base checkpoint is read from
+that config too, never from the folder name. MLX-Gen identifies a local folder by its own name (or, inside a Hugging
+Face cache, by its repository id), so a folder named otherwise needs its base model named.
+
+### Fix
+
+- Run `abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers` (or `--provider mlx-gen`)
+  again: it fetches the `transformer/`, `vae/` and `text_encoder/` folders that are missing.
+- For a local folder on MLX-Gen, name the checkpoint: `--mflux-base-model flux3-image-klein` (or
+  `flux3-image-klein-base`), `ABSTRACTVISION_MFLUX_BASE_MODEL`, or `vision_mflux_base_model` through the AbstractCore
+  plugin.
+
+### Verify
+
+- `abstractvision show-model black-forest-labs/flux-3-image-klein` shows the download as `cached`.
 
 ## Local Diffusers `text_to_video` is experimental and currently disabled
 
@@ -160,6 +253,7 @@ The follow-up investigation is tracked in:
 - For MLX-Gen mask edits, use a validated masked-edit route such as `AbstractFramework/qwen-image-edit-2511-8bit`, FLUX.2 klein, Z-Image Turbo, `briaai/Fibo-Edit`, or `briaai/Fibo-Edit-RMBG`.
 - Structured control (`--control-image` / `--control-strength`, Python `control_image=` / `control_strength=`) runs on MLX-Gen's `AbstractFramework/qwen-image-8bit` only, with the ControlNet side weights in the cache (`abstractvision download InstantX/Qwen-Image-ControlNet-Union`); every other model and backend refuses a `control_image` with `CapabilityNotSupportedError` (`field="control_image"`), and MLX-Gen also refuses a `control_strength` given alone.
 - If you need a mask on another local route, use local Diffusers or `stable-diffusion.cpp` instead of expecting AbstractVision to silently fall back.
+- FLUX.3 Image Klein edits with the source image and up to 9 `reference_images`; it takes no mask, `image_strength` (`--strength`), outpaint or reframe, and refuses them by name.
 
 Notes:
 - MLX-Gen edit strength is passed as `strength` and normalized to the runtime `image_strength` parameter where the model supports it.
@@ -177,7 +271,8 @@ Notes:
 ### Likely cause
 
 - the adapter model card targets a different base model family
-- the selected route does not expose LoRA support
+- the selected route does not expose LoRA support (FLUX.3 Image Klein takes no adapters in this release, including
+  default adapters configured with `ABSTRACTVISION_MLX_GEN_LORA_PATHS`)
 - a Wan route requires explicit target-role assignment and none was provided
 
 ### Fix
@@ -373,6 +468,33 @@ Choose a model that advertises the task:
 
 - open `GET /v1/vision/models`
 - inspect the selected model’s `tasks` and `task_specs`
+
+## `enhance_prompt` is refused
+
+### Symptom
+
+- A request with `enhance_prompt=True` raises `CapabilityNotSupportedError` with `field="enhance_prompt"`.
+
+### Likely cause
+
+The caption is written by the AbstractCore host's language model, in-process, through the plugin's `t2i` and
+`t2i_batch`. The message says which condition applies:
+
+- the model has no caption profile (only names that identify a FLUX.3 Image Klein checkpoint have one);
+- the call is not `t2i` or `t2i_batch`: every other facade method (`i2i`, `i2i_batch`, the video, upscale and
+  multi-view methods) refuses a true `enhance_prompt`. The caption of an edit has to see the images, and the host text
+  service takes text only;
+- the owner has no host text service, or the host returned an empty caption (or only a reasoning block) or the
+  prompt unchanged;
+- the request reached a backend directly (the CLI, the playground, `VisionManager`, or an HTTP server that builds
+  AbstractVision backends itself): backends have no caption writer.
+
+### Fix
+
+- Call `llm.vision.t2i(..., enhance_prompt=True)` on an AbstractCore instance created with a text model, with
+  `black-forest-labs/flux-3-image-klein` or `-base`.
+- Everywhere else, write the full scene caption yourself and send it without `enhance_prompt` (see
+  [Getting started](getting-started.md#captions)).
 
 ## AbstractCore tool expected an artifact ref
 

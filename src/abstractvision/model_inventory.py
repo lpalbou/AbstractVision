@@ -21,12 +21,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .model_cache import (
+    flux3_snapshot_missing_files,
     framework_hf_cache_roots,
     hf_cache_roots,
     hf_snapshot_has_incomplete_downloads,
     hf_snapshot_has_weight_files,
     hf_snapshot_missing_indexed_weight_files,
+    is_diffusers_snapshot,
+    is_flux3_snapshot,
     iter_hf_repo_snapshots,
+    snapshot_meets,
 )
 from .model_downloads import (
     ABSTRACTFRAMEWORK_MLX_GEN_SOURCE,
@@ -39,6 +43,10 @@ from .model_downloads import (
     snapshot_requirements_for_preset,
 )
 
+_REQUIREMENT_GAPS = {
+    is_diffusers_snapshot: "no model_index.json (and not a FLUX.3 snapshot)",
+}
+
 
 @dataclass(frozen=True)
 class LocalCacheState:
@@ -46,7 +54,8 @@ class LocalCacheState:
 
     `gaps` are what the look can see is missing: partial `.incomplete` files, snapshot links whose
     content is gone, weight shards an index names, pipeline components `model_index.json` names whose
-    folder the preset's patterns name (`components_named_by_patterns`), or no weight file at all. No gap does not prove the snapshot holds every file the package selects:
+    folder the preset's patterns name (`components_named_by_patterns`), each part of
+    `Flux3Defaults.SNAPSHOT_FILES` a FLUX.3 snapshot lacks, or no weight file at all. No gap does not prove the snapshot holds every file the package selects:
     only the Hub listing (`download`, `download --dry-run`) can tell that."""
 
     repo_id: str
@@ -172,10 +181,15 @@ def _snapshot_gaps(preset: VisionModelDownloadPreset, snapshot: Path) -> Tuple[s
     ]
     if missing_components:
         gaps.append(f"model_index.json names {', '.join(missing_components)}, not in the snapshot")
+    # A FLUX.3 snapshot names each part it lacks, whichever engine's row reads it.
+    flux3_missing = flux3_snapshot_missing_files(snapshot) if is_flux3_snapshot(snapshot) else []
+    gaps.extend(f"no {pattern}" for pattern in flux3_missing)
     required_files, require_weight_files = snapshot_requirements_for_preset(preset)
-    for name in required_files:
-        if not (snapshot / name).is_file():
-            gaps.append(f"no {name}")
+    for requirement in required_files:
+        if flux3_missing and requirement is is_diffusers_snapshot:
+            continue
+        if not snapshot_meets(snapshot, requirement):
+            gaps.append(_REQUIREMENT_GAPS.get(requirement, f"no {requirement}"))
     if require_weight_files and not hf_snapshot_has_weight_files(snapshot):
         gaps.append("no weight file")
     return tuple(gaps)
@@ -246,7 +260,7 @@ def _engine_memory_modes(engine: str, repo_id: str) -> Optional[Tuple[str, ...]]
     if key in {"mlx-gen", "mflux"}:
         return _mlx_gen_memory_modes(str(repo_id))
     if key == "diffusers":
-        return _diffusers_memory_modes()
+        return _diffusers_memory_modes(str(repo_id))
     if key == "stable-diffusion.cpp":
         return _sdcpp_memory_modes()
     return None
@@ -323,8 +337,9 @@ def _mlx_gen_smallest_tested_memory_gb(repo_id: str) -> Dict[str, int]:
     }
 
 
-@lru_cache(maxsize=1)
-def _diffusers_memory_modes() -> Optional[Tuple[str, ...]]:
+@lru_cache(maxsize=None)
+def _diffusers_memory_modes(repo_id: str) -> Optional[Tuple[str, ...]]:
+    # Per repository: a model the backend runs on a pipeline of its own lists what that pipeline offers.
     if importlib.util.find_spec("diffusers") is None or importlib.util.find_spec("torch") is None:
         return None
     try:
@@ -335,7 +350,7 @@ def _diffusers_memory_modes() -> Optional[Tuple[str, ...]]:
 
         backend = HuggingFaceDiffusersVisionBackend(
             config=HuggingFaceDiffusersBackendConfig(
-                model_id="catalog",
+                model_id=repo_id,
                 device=str(os.environ.get("ABSTRACTVISION_DIFFUSERS_DEVICE") or "auto"),
             )
         )

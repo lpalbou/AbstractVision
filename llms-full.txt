@@ -60,16 +60,19 @@ Agent quickstart (choose the path that matches your goal):
 - **Need a single file**: open `llms-full.txt` (generated bundle of the core docs).
 - **Need local Diffusers**: install `abstractvision[diffusers]`, set `ABSTRACTVISION_BACKEND=diffusers`, pre-download `runwayml/stable-diffusion-v1-5`, or set `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1`.
 - **Need local MLX-Gen**: install `abstractvision[mlx-gen]`. MLX-Gen is validated on Apple Silicon; the extra also installs on Linux, where it is not validated yet, and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Choose exact published model ids such as `AbstractFramework/qwen-image-2512-4bit` for `t2i`, `AbstractFramework/qwen-image-edit-2511-4bit` or `briaai/Fibo-Edit` for `i2i`, `AbstractFramework/seedvr2-3b-8bit` / `AbstractFramework/seedvr2-7b-8bit` for SeedVR2 `upscale`, and `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` / `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit` for Wan A14B `t2v`/`i2v`; use typed `guidance_2` / CLI `--guidance-2` for the A14B second-stage guidance control, and `mask` for validated Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked-edit routes (`control_image` / `--control-image` runs on `AbstractFramework/qwen-image-8bit` only); pre-download with `abstractvision download ... --provider mlx-gen`.
+- **Need FLUX.3 Image Klein**: `black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) or `black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5); both gated (FLUX Kommunity License v1.0: accept it on the model page). On Apple Silicon run it through MLX-Gen (`mlx-gen>=0.41.0`, `--quantize 8` at load); elsewhere the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs `diffusers>=0.42.0` and `transformers>=4.57.0` (validated on Apple MPS against the reference pipeline; not run on CUDA). Edits take up to 10 images. Write full scene captions, or use `t2i(..., enhance_prompt=True)` through the AbstractCore plugin; see `docs/getting-started.md#41-flux3-image-klein`.
 - **Need LoRA adapters**: prefer the shared typed contract `lora_adapters=[LoRAAdapterSpec(...)]` in Python and repeated `--lora` / `--lora-scale` / `--lora-target-role` flags in the CLI. Use provider/model discovery to inspect `supports_lora`, `lora_status`, `lora_target_roles`, and `lora_validation_profile` before long runs.
 
 Reality checks (current shipped behavior, anchored in code):
 - Built-in backends implement `text_to_image`, `image_to_image`, `image_upscale`, and backend-dependent `text_to_video` / `image_to_video`.
-- Local MLX-Gen supports curated q4/q8 image presets, official FIBO image snapshots, the two pre-packed Bonsai checkpoints (ternary 2-bit and binary 1-bit, `text_to_image`), FLUX.2/Qwen multi-reference image edits, latent image-to-image, outpaint and reframe, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, canonical SeedVR2 q8/q4 image upscaling packages and SeedVR2 video restoration (`video_upscale`), shared LoRA adapters, and Wan 2.2 TI2V plus task-specific Wan 2.2 A14B `text_to_video` / first-frame `image_to_video`, with `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B.
+- FLUX.3 Image Klein (distilled and base): `text_to_image` and `image_to_image` with up to 10 images, through MLX-Gen (`mlx-gen>=0.41.0,<0.42.0`) or the Diffusers backend's own PyTorch pipeline (`diffusers>=0.42.0`, `transformers>=4.57.0`, checked at load; bfloat16 or float32; one network on the GPU at a time under model offload; on CUDA it lists `memory_mode` `default` and `low` only, a requested `"lowest"` is refused and a process-wide one runs as `low`; the text encoder keeps 33 of 36 language layers and no vision tower). Base-model guidance is at least 1.0 on both engines. Sizes are multiples of 16 (an edit of one image may also run at that image's own size); MLX-Gen refuses other sizes, the Diffusers backend rounds a text-to-image size up and refuses other edit sizes. A FLUX.3 snapshot is complete only with its seven parts (transformer, text encoder and VAE configs and weights, `text_encoder/tokenizer.json`). A bare repository id (any letter case) or catalog key through the AbstractCore plugin binds to MLX-Gen where its runtime is installed and the repository is cached, else to Diffusers; `mlx-gen/` and `diffusers/` prefixes always win. No LoRA, mask, `image_strength`, outpaint or reframe.
+- `enhance_prompt=True` works only on the AbstractCore plugin's `t2i` / `t2i_batch`, in-process, for the FLUX.3 models: the host's language model writes the scene caption with Black Forest Labs' published upsampler system prompt before the image model loads. The bound backend checks the request before the caption is written. Every other facade method (edits, video, upscale, multi-view), the CLI, the playground, `VisionManager` and every backend refuse it (`field="enhance_prompt"`).
+- Local MLX-Gen supports curated q4/q8 image presets, official FIBO image snapshots, the official FLUX.3 Image Klein repositories, the two pre-packed Bonsai checkpoints (ternary 2-bit and binary 1-bit, `text_to_image`), FLUX.2/Qwen multi-reference image edits, latent image-to-image, outpaint and reframe, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, canonical SeedVR2 q8/q4 image upscaling packages and SeedVR2 video restoration (`video_upscale`), shared LoRA adapters, and Wan 2.2 TI2V plus task-specific Wan 2.2 A14B `text_to_video` / first-frame `image_to_video`, with `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B.
 - Wan video defaults live in one per-model table (`WAN_VIDEO_DEFAULT_CANVASES` in `backends/mflux.py`): 832x480 for TI2V-5B (121 frames, 24 fps, 50 steps) and the A14B models (81 frames, 16 fps, 40 steps); explicit `width`/`height`/`num_frames`/`fps`/`steps` override them. The VAE decode is tiled by default (`extra={"vae_tiling": False}` / `--no-vae-tiling` to disable); measured memory per size is in `docs/faq.md`.
 - Every generation request takes `memory_mode` (`default`, `low`, `lowest`; CLI `--memory-mode`; AbstractCore keyword or `extra`; process default `ABSTRACTVISION_MEMORY_MODE`, which degrades to the closest mode a backend can honour, while a request value is refused; `make_vision_tools(..., memory_mode=...)` fixes it for all tool calls). MLX-Gen: `low` = its low-RAM mode per route, `lowest` = low-RAM plus block streaming, accepted where routes stream transformer blocks: MiniMax-H3, and no other current catalog model. Diffusers on CUDA: `low`/`lowest` = model/sequential CPU offload (the request only raises the configured `cpu_offload`). stable-diffusion.cpp: `low` = CPU offload of parameters. OpenAI-compatible: the modes the remote lists for the model in `GET /vision/models` (AbstractCore's server), sent with `quantize` and the soundtrack fields; `default` only for a plain OpenAI endpoint. Every backend refuses a mode it cannot honour with `CapabilityNotSupportedError`, also when called directly. Discovery: `get_capabilities().memory_modes`, MLX-Gen catalog `parameter_constraints["memory_mode"]` (also over HTTP), plugin `available_providers()` details (also read by AbstractCore's server).
 - MiniMax-H3 (`MiniMaxAI/MiniMax-H3`, packages `AbstractFramework/minimax-h3-8bit|bf16|4bit`, gated, territorial licence, never downloaded during generation; `abstractvision download MiniMaxAI/MiniMax-H3 [--bits 4|16] [--base-model minimax-h3-turbo-544p]` fetches the recommended 8-bit package, or the width named, and the Turbo adapter of that schedule; `--allow-non-8bit` fetches the source repository itself): video with a stereo soundtrack through MLX-Gen; `base_model` picks the schedule (`minimax-h3-turbo-544p`, `minimax-h3-turbo`, `minimax-h3`); typed `soundscape`, `music`, `generate_audio`, `audio_shift` (and `flow_shift` as the video shift); frame grid and defaults from MLX-Gen's capability row; result MP4 with AAC plus `GeneratedAsset.audio`; `memory_mode` low = 1 GB cache + transformer release, lowest = block streaming.
 - Downloads and listings: `download` selects one package (the host's target order picks the target; there, a single package is selected, several select the recommended one or stop listing them whatever flags narrowed them, and `--allow-non-8bit` with a repository named exactly selects that repository) and plans from the Hub listings before it writes anything, for every repository it fetches from (the package, a stable-diffusion.cpp bundle's companions, a `--base-model` schedule's adapter): files complete in the cache, files to fetch and their size, one total, and whether they fit on the cache disk (the files to fetch at full size, less what their partial `.incomplete` files hold). It fetches only the files to fetch, from the commit the listing named, and names the page and licence when a gated repository refuses; `--dry-run` prints the same plan. Cache states are `cached`, `incomplete` or `absent`. `catalog`, `show-model` and `models --json` show per download its access (gated/open, from the catalog), its cache state from an offline local look with size on disk, the memory modes this host can run and, for MLX-Gen packages with published measurements, the peak memory per mode and the smallest memory it was tested on (read from mlx-gen at run time).
-- Host contract: `cancel_event` on every request (`GenerationCancelledError`, between steps on MLX-Gen), typed load-time `quantize` (`get_capabilities().quantize_bits`), `VisionManager.describe_routes()` for MLX-Gen's schema-17 rows as JSON, engine metadata under `metadata["mlx_gen"]`, progress-callback errors logged without stopping the run.
+- Host contract: `cancel_event` on every request (`GenerationCancelledError`, between steps on MLX-Gen and on the Diffusers FLUX.3 pipeline), typed load-time `quantize` (`get_capabilities().quantize_bits`), `VisionManager.describe_routes()` for MLX-Gen's schema-17 rows as JSON, engine metadata under `metadata["mlx_gen"]`, progress-callback errors logged without stopping the run.
 - Task-specific Wan A14B video declares typed `guidance_2` defaults in `vision_model_capabilities.json` (`3.0` for T2V, `3.5` for I2V); it is not transported through backend `extra`.
 - MLX-Gen progress is surfaced through Python/Core `on_progress(event)` callbacks, opt-in one-shot image generation/edit CLI `--progress`, and denoise-step video/upscale progress by default.
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local surfaces.
@@ -84,7 +87,7 @@ Reality checks (current shipped behavior, anchored in code):
 - [llms-full.txt](llms-full.txt): single-file bundle of the core docs (for agent ingestion)
 - [README.md](README.md): overview, install, quickstart
 - [docs/README.md](docs/README.md): docs index (map)
-- [docs/getting-started.md](docs/getting-started.md): first image (OpenAI-compatible HTTP / Diffusers / sdcpp) + Playground
+- [docs/getting-started.md](docs/getting-started.md): first image (OpenAI-compatible HTTP / Diffusers / MLX-Gen / sdcpp), FLUX.3 Image Klein on both engines, Playground
 - [docs/mlx-gen-local-examples.md](docs/mlx-gen-local-examples.md): current MLX-Gen LoRA route proofs, exact commands, progress logs, and generated outputs
 - [docs/troubleshooting.md](docs/troubleshooting.md): symptom-oriented setup/runtime fixes for local backends, playground, and integration issues
 - [docs/api.md](docs/api.md): public Python API surface
@@ -97,7 +100,7 @@ Reality checks (current shipped behavior, anchored in code):
 - [docs/adr/0005_curated_capability_registry_and_download_catalog.md](docs/adr/0005_curated_capability_registry_and_download_catalog.md): packaged capability registry and cache-backed model catalog policy
 - [docs/adr/0006_operator_control_configuration_precedence_and_explicit_network_use.md](docs/adr/0006_operator_control_configuration_precedence_and_explicit_network_use.md): explicit runtime selection, cache-only defaults, and network-use policy
 - [docs/reference/artifacts.md](docs/reference/artifacts.md): artifact refs + stores
-- [docs/reference/abstractcore-integration.md](docs/reference/abstractcore-integration.md): AbstractCore plugin + tool helpers
+- [docs/reference/abstractcore-integration.md](docs/reference/abstractcore-integration.md): AbstractCore plugin + tool helpers, engine binding of repository ids, `enhance_prompt`
 - [playground/README.md](playground/README.md): self-contained local web UI/API served by `abstractvision playground`
 - [CONTRIBUTING.md](CONTRIBUTING.md): dev setup + tests + contribution guidelines
 - [SECURITY.md](SECURITY.md): responsible vulnerability reporting
@@ -118,6 +121,8 @@ Reality checks (current shipped behavior, anchored in code):
 - [src/abstractvision/backends/__init__.py](src/abstractvision/backends/__init__.py): lazy imports (keeps `import abstractvision` import-light)
 - [src/abstractvision/backends/openai_compatible.py](src/abstractvision/backends/openai_compatible.py): OpenAI-compatible HTTP backend (+ optional video)
 - [src/abstractvision/backends/huggingface_diffusers.py](src/abstractvision/backends/huggingface_diffusers.py): local Diffusers backend (local images; experimental local video groundwork)
+- [src/abstractvision/backends/flux3_torch.py](src/abstractvision/backends/flux3_torch.py): FLUX.3 Image Klein PyTorch pipeline used by the Diffusers backend
+- [src/abstractvision/prompt_enhancement.py](src/abstractvision/prompt_enhancement.py): `enhance_prompt` caption profile and caption writer call
 - [src/abstractvision/backends/stable_diffusion_cpp.py](src/abstractvision/backends/stable_diffusion_cpp.py): stable-diffusion.cpp backend (GGUF via `sd-cli` or python bindings)
 - [src/abstractvision/adapter_capabilities.py](src/abstractvision/adapter_capabilities.py): adapter capability registry loader + validator
 - [src/abstractvision/model_capabilities.py](src/abstractvision/model_capabilities.py): capability registry loader + validator
@@ -185,11 +190,12 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.39: Bonsai text-to-image on MLX-Gen runs with both published checkpoints, ternary 2-bit and binary 1-bit, each as its own model; it requires `mlx-gen>=0.40.4,<0.41.0`. See [CHANGELOG.md](CHANGELOG.md#0339---2026-11-29).
+- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; the MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
-- Local MLX-Gen supports `text_to_image` for curated FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
+- Local MLX-Gen supports `text_to_image` for curated FLUX.2, FLUX.3 Image Klein, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
 - Local MLX-Gen `0.40.3+` exposes route-aware masked edit on validated Qwen 2511 edit routes, FLUX.2 klein and Z-Image Turbo through `mask`. It runs structured control (`control_image`) on `AbstractFramework/qwen-image-8bit` only, with the ControlNet side weights in the cache; any other model raises `CapabilityNotSupportedError` (`field="control_image"`).
+- FLUX.3 Image Klein (`black-forest-labs/flux-3-image-klein`, `black-forest-labs/flux-3-image-klein-base`) also runs outside Apple silicon: the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs `diffusers>=0.42.0` and `transformers>=4.57.0` (see [FLUX.3 Image Klein](#flux3-image-klein)).
 - Local MLX-Gen exposes a shared `lora_adapters` contract across `text_to_image`, `image_to_image`, `text_to_video`, and `image_to_video`. Route-level LoRA truth stays backend-owned and is surfaced through provider catalogs as `supports_lora`, `lora_status`, `lora_target_roles`, and `lora_validation_profile`.
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local runtime surfaces pending [`docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md`](docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md).
 - Remote `text_to_video` / `image_to_video` are also supported through the OpenAI-compatible backend **when** endpoints are configured.
@@ -230,7 +236,7 @@ pip install "abstractvision[apple]"   # Apple Silicon
 pip install "abstractvision[gpu]"     # NVIDIA / Linux
 ```
 
-The MLX-Gen extras (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) install `mlx-gen>=0.40.4,<0.41.0` and,
+The MLX-Gen extras (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) install `mlx-gen>=0.41.0,<0.42.0` and,
 on macOS, `mlx>=0.32.4`. Upgrade with the extra (`pip install -U "abstractvision[apple]"`): an upgrade without it
 keeps the installed mlx-gen and MLX, and the MLX-Gen backend then refuses them at the first model load
 ([Troubleshooting](docs/troubleshooting.md#mlx-gen-refuses-the-installed-mlx-gen-or-mlx-version)).
@@ -401,8 +407,10 @@ needed for official/source weights. MLX-Gen `0.40.4+` runs the two official
 Bonsai checkpoints, `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
 and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit): pre-packed
 checkpoints, not q4/q8 prepared folders; use the exact repo id and keep guidance
-at 1.0. `image_to_image` is implemented for FLUX.2
-klein/base, base Qwen Image and Z-Image (latent, at strength 0.4 unless set;
+at 1.0. MLX-Gen `0.41.0+` runs FLUX.3 Image Klein from the official 16-bit
+repositories (see [FLUX.3 Image Klein](#flux3-image-klein)); pass `--quantize 8`
+to quantize it at load. `image_to_image` is implemented for FLUX.2
+klein/base, FLUX.3 Image Klein, base Qwen Image and Z-Image (latent, at strength 0.4 unless set;
 Z-Image Turbo also takes a mask), Qwen Image Edit, ERNIE Image Turbo, FIBO, and
 FIBO Edit models; Python
 `image_strength=` selects FLUX.2's latent route.
@@ -426,6 +434,53 @@ Wan A14B dimensions must be multiples of 16 and can still be smoke-tested at
 and `guidance_2` (`--guidance-2`) is the second-stage/low-noise guidance.
 Registry defaults are `4.0` + `3.0` for T2V and `3.5` + `3.5` for I2V; omit
 `guidance_2` for single-stage video models.
+
+### FLUX.3 Image Klein
+
+Black Forest Labs' FLUX.3 Image Klein generates images from text and edits with
+up to 10 images, from the two official repositories:
+
+| Model id | Default steps | Guidance | Negative prompt |
+|---|---|---|---|
+| `black-forest-labs/flux-3-image-klein` (distilled) | 16 | none: leave `--guidance-scale` unset | not taken |
+| `black-forest-labs/flux-3-image-klein-base` | 50 | 3.5 | taken |
+
+Both repositories are gated under the FLUX Kommunity License v1.0: accept it on
+the model page while logged in to Hugging Face before downloading. The licence
+allows non-commercial use; a user or organisation under US$5M of annual revenue
+may also use the outputs commercially, with content filtering or review before
+release and AI disclosure where the law requires it. `abstractvision show-model`
+prints the full summary.
+
+On Apple silicon MLX-Gen runs it (`mlx-gen>=0.41.0`); on other hosts the
+Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which
+needs `diffusers>=0.42.0` and `transformers>=4.57.0`. One download of the
+official repository (about 20 GB) serves both engines.
+
+```bash
+abstractvision show-model black-forest-labs/flux-3-image-klein
+abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --image ./photo.png --reference-image ./style.png "$(cat edit_caption.txt)" --open
+# Other hosts: the Diffusers backend
+abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers
+abstractvision t2i --provider diffusers --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
+```
+
+The model is trained on full scene captions, so a short prompt gives generic
+images. Write the medium and style, the scene, the lighting and the camera, then
+each subject with its colours, materials and position, for example:
+
+```text
+Full-color outdoor photograph of a small red wooden fishing boat moored at a stone quay in the early morning, soft
+overcast light, eye-level view from the quay. In the foreground, coiled ropes and a blue plastic crate sit on the wet
+stones. The boat has a white cabin with a round window and a faded number painted on its bow. In the background, a row
+of pale houses with grey slate roofs lines the harbour under a pale grey sky.
+```
+
+Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's
+language model write that caption from a short prompt. The full guide, with
+measured times and memory: [FLUX.3 Image Klein](docs/getting-started.md#41-flux3-image-klein).
 
 ### Wan video sizes and memory
 
@@ -919,7 +974,7 @@ This folder contains the user-facing documentation for `abstractvision`.
 ## Start here (new users)
 
 1) [Project overview + quickstart](../README.md)  
-2) [Getting started](getting-started.md) ([one-line install](getting-started.md#one-line-install); shell and interactive `t2i`/`i2i`; then Diffusers, MLX-Gen, GGUF, OpenAI-compatible HTTP, Playground)
+2) [Getting started](getting-started.md) ([one-line install](getting-started.md#one-line-install); shell and interactive `t2i`/`i2i`; then Diffusers, MLX-Gen, [FLUX.3 Image Klein](getting-started.md#41-flux3-image-klein), GGUF, OpenAI-compatible HTTP, Playground)
 3) [Architecture](architecture.md) (how the pieces fit together)
 
 ## Quick reference
@@ -934,7 +989,7 @@ This folder contains the user-facing documentation for `abstractvision`.
 - [Configuration (CLI/REPL env vars + flags)](reference/configuration.md)
 - [Capability registries (models + adapters)](reference/capabilities-registry.md)
 - [Artifacts (artifact refs + stores)](reference/artifacts.md)
-- [AbstractCore integration (capability plugin + tools)](reference/abstractcore-integration.md)
+- [AbstractCore integration (capability plugin + tools, `enhance_prompt`)](reference/abstractcore-integration.md)
 - Agent-oriented docs: [`../llms.txt`](../llms.txt) and [`../llms-full.txt`](../llms-full.txt)
 
 ## AbstractFramework ecosystem
@@ -956,7 +1011,7 @@ Public API surface: [`VisionManager`](../src/abstractvision/vision_manager.py) e
 
 Built-in backends implement:
 - **Images**: Diffusers, stable-diffusion.cpp, MLX-Gen, OpenAI-compatible HTTP ([`../src/abstractvision/backends/`](../src/abstractvision/backends/))
-- **Current local policy**: MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with `video_to_video` on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)), and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Local Diffusers `text_to_video` is experimental and temporarily disabled from normal local surfaces.
+- **Current local policy**: FLUX.3 Image Klein runs through MLX-Gen on Apple Silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere. MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with `video_to_video` on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)), and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Local Diffusers `text_to_video` is experimental and temporarily disabled from normal local surfaces.
 - **Video**:
   - MLX-Gen for Wan 2.2 local `text_to_video` and first-frame `image_to_video`
   - OpenAI-compatible HTTP for optional `text_to_video` / `image_to_video` when endpoints are configured ([`openai_compatible.py`](../src/abstractvision/backends/openai_compatible.py))
@@ -1272,6 +1327,7 @@ macOS Metal (Apple Silicon) quick picks:
 
 - If you want **local quantized FLUX.2** on Metal: start with `AbstractFramework/flux.2-klein-4b-4bit`, then use `AbstractFramework/flux.2-klein-4b-8bit` when quality is more important than memory.
 - If you want a fast local FLUX.2 for iteration: `AbstractFramework/flux.2-klein-4b-4bit` through MLX-Gen is usually the most practical Apple Silicon starting point.
+- If you want **FLUX.3 Image Klein**: `black-forest-labs/flux-3-image-klein` through MLX-Gen with `--quantize 8` (gated; see section **4.1) FLUX.3 Image Klein**).
 - If you want strong prompt following + text rendering: use exact MLX-Gen ids such as `AbstractFramework/qwen-image-2512-4bit` or `AbstractFramework/ernie-image-turbo-4bit`, select the matching `-8bit` repo when quality is more important than memory, or use `Qwen/Qwen-Image-2512` / `baidu/ERNIE-Image-Turbo` through Diffusers on `mps` when you want the full Diffusers path.
 
 Recommended default (local, cross-platform) — Stable Diffusion 1.5:
@@ -1294,6 +1350,7 @@ Jump to detailed recipes:
 - Apple Silicon MLX-Gen: section **2.2) Apple Silicon MLX-Gen (q4 first)**
 - Qwen Image: section **3) Qwen Image (Diffusers)**
 - FLUX 2 details: section **4) FLUX 2 (Diffusers)**
+- FLUX.3 Image Klein (MLX-Gen on Apple silicon, Diffusers elsewhere): section **4.1) FLUX.3 Image Klein**
 - SD3.5: section **5) Stable Diffusion 3.5 (Diffusers, gated)**
 
 ---
@@ -1430,6 +1487,8 @@ abstractvision download briaai/FIBO --provider mlx-gen
 abstractvision download briaai/Fibo-lite --provider mlx-gen
 abstractvision download briaai/Fibo-Edit --provider mlx-gen
 abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen
+# FLUX.3 Image Klein: gated, accept the FLUX Kommunity License v1.0 on the model page first.
+abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
 abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen
 abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen
 abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen
@@ -1447,6 +1506,8 @@ Bonsai is different: `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
 and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit) are pre-packed MLX
 checkpoints consumed directly by MLX-Gen. Use the exact repo id, keep guidance
 at 1.0, and do not use them for image-to-image.
+FLUX.3 Image Klein runs from the official 16-bit repositories, quantized at load
+with `--quantize 8` when memory matters; see section **4.1) FLUX.3 Image Klein**.
 SeedVR2 uses the official `ByteDance-Seed/SeedVR2-3B` and
 `ByteDance-Seed/SeedVR2-7B` bases plus canonical prepared packages:
 `AbstractFramework/seedvr2-3b-8bit` is the default upscaler,
@@ -1743,6 +1804,170 @@ If you use gated models (like `FLUX.2-dev`), you typically must accept the model
 
 ---
 
+## 4.1) FLUX.3 Image Klein
+
+Black Forest Labs' FLUX.3 Image Klein generates images from text and edits with 1 to 10 images. Two checkpoints are
+in the catalog:
+
+| Model id | Default steps | Guidance | Negative prompt |
+|---|---|---|---|
+| `black-forest-labs/flux-3-image-klein` (step-distilled) | 16 | none: leave it unset (1.0 is accepted and means none) | not taken |
+| `black-forest-labs/flux-3-image-klein-base` (undistilled) | 50 | 3.5 (at least 1.0; 1.0 runs without classifier-free guidance) | taken (with a guidance above 1.0) |
+
+Both have a 5.5 B parameter transformer, the language tower of Qwen3-VL-4B as text encoder and the FLUX.2
+autoencoder. Sizes are multiples of 16 pixels, 1024x1024 by default.
+
+### Access and licence
+
+Both repositories are gated under the FLUX Kommunity License v1.0. Accept the licence on the model page while logged
+in to Hugging Face, then download with your Hugging Face token (`HF_TOKEN`, or `abstractvision download --token`). The licence allows
+non-commercial use; a user or organisation under US$5M of gross annual revenue (affiliates included) may also use the
+outputs commercially, and must then filter content or review outputs before release, and disclose that they were
+made with AI where the law requires it. `abstractvision show-model black-forest-labs/flux-3-image-klein` prints the
+catalog's summary with the licence sections it cites. The text encoder is Apache-2.0.
+
+### Download
+
+Each model has an MLX-Gen row and a Diffusers row on the same official repository, so one download serves both
+engines (about 20 GB per checkpoint: transformer 11.1 GB, text encoder 8.9 GB, autoencoder 0.34 GB):
+
+```bash
+abstractvision show-model black-forest-labs/flux-3-image-klein
+abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen --dry-run
+abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
+```
+
+Use `--provider diffusers` on a host without MLX-Gen. Either fetches the transformer, autoencoder and text-encoder
+folders; the single-file weights at the repository root, the quantized copies under `variants/` and the prompt
+upsampler repository are not downloaded.
+
+### Apple silicon (MLX-Gen)
+
+MLX-Gen runs FLUX.3 from `mlx-gen>=0.41.0` (installed by `abstractvision[mlx-gen]` and `abstractvision[apple]`). Write
+the caption to a file and pass it as the prompt:
+
+```bash
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --memory-mode low --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein-base --quantize 8 --steps 30 --guidance-scale 4 --negative-prompt "blurry, low contrast, washed out colors" --width 512 --height 512 --seed 7 "$(cat caption.txt)" --open
+```
+
+Edits take the source image and up to 9 reference images (`--reference-image`, repeated):
+
+```bash
+abstractvision i2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --image ./photo.png "$(cat edit_caption.txt)" --open
+abstractvision i2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --image ./first.png --reference-image ./second.png "$(cat combine_caption.txt)" --open
+```
+
+- `--quantize 8` quantizes the official 16-bit weights at load; `get_capabilities().quantize_bits` lists the widths
+  the engine accepts. 8-bit stays close to bfloat16; 4-bit changes visible detail (see the measurements below).
+- `--memory-mode low` runs MLX-Gen's low-RAM mode: the text encoder is released before the denoising loop and the
+  transformer before decoding. MLX-Gen measured the same pixels with and without it.
+- An edit with one image keeps it whole (downscaled only above 4 megapixels or 4096 pixels a side), padded to the
+  16-pixel grid, and the result is cropped back to its size, so the edit comes back at the size of the input. With
+  several images, each is fitted under 1 megapixel and centre-cropped to the grid, and the canvas follows the first
+  one. In Python, `extra={"width": ..., "height": ...}` sets another size: sides that are multiples of 16, or, for
+  an edit of one image of at most 4 megapixels and 4096 pixels a side, that image's own size. Any other size is
+  refused with the side that is off the grid as `field`.
+- On the base model, `--guidance-scale` takes 1.0 or more (1.0 runs without classifier-free guidance; a lower value
+  is refused before anything loads). The distilled model refuses `--negative-prompt` before anything loads.
+
+Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with
+128 GB, one process per run; the time is the whole process, model load included, and the memory is the peak physical
+footprint of the process. 16 steps at seed 7 unless stated. The MLX-Gen options map to AbstractVision's as `-q` to
+`--quantize` and `--low-ram` to `--memory-mode low`.
+
+| Run | Size | Wall time | Peak memory |
+|---|---|---|---|
+| distilled, bfloat16 | 1024 x 1024 | 63 s | 30.7 GB |
+| distilled, `-q 8` | 1024 x 1024 | 62 s | 23.3 GB |
+| distilled, `-q 8 --low-ram` (with step previews) | 1024 x 1024 | 75 s | 8.9 GB |
+| distilled, `-q 4` | 1024 x 1024 | 56 s | 19.7 GB |
+| distilled, `-q 8`, edit with one 500 x 380 image | 500 x 380 | 21 s | 20.8 GB |
+| distilled, `-q 8 --low-ram`, same edit | 500 x 380 | 21 s | 8.7 GB |
+| distilled, `-q 8`, edit with two images (700 x 520 and 1300 x 667) | 688 x 512 | 83 s | 21.3 GB |
+| base, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 65 s | 27.5 GB |
+| base, `-q 8`, 30 steps, guidance 4, negative prompt | 512 x 512 | 41 s | 19.9 GB |
+
+Denoising takes about 3.7 s per step at 1024 x 1024 and 0.75 s per step at 512 x 512 in bfloat16. For the same seed,
+`-q 8` agrees with bfloat16 at 39.1 dB PSNR and `-q 4` at 25.3 dB.
+
+### Other hosts (Diffusers backend)
+
+The Diffusers backend runs FLUX.3 on a pipeline that is AbstractVision's own: prompt encoding, reference preparation,
+latent layout, schedule, flow-map and classifier-free stepping, decoding and device placement are AbstractVision
+code, and Diffusers and Transformers supply only the network classes (`Flux3Transformer2DModel`,
+`AutoencoderKLFlux2`, `Qwen3VLForConditionalGeneration`) and the tokenizer. It needs `diffusers>=0.42.0` and
+`transformers>=4.57.0`, which the install profiles do not require; the backend checks them when the model loads and
+names the upgrade:
+
+```bash
+pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'
+abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers
+abstractvision t2i --provider diffusers --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider diffusers --model black-forest-labs/flux-3-image-klein --image ./photo.png "$(cat edit_caption.txt)" --open
+```
+
+- The transformer and text encoder run in bfloat16 on an accelerator and in float32 on the processor;
+  `--diffusers-torch-dtype float32` is accepted and float16 is refused. The autoencoder always runs in float32.
+- The text encoder holds only what the prompt embedding reads: 33 of the 36 language layers and no vision tower,
+  about 1.3 GiB less resident than the whole Qwen3-VL-4B model. The download is the same.
+- On CUDA, the memory modes are `default` and `low`. Model CPU offload (`--memory-mode low`, or the automatic
+  placement when the whole model does not fit) keeps one network on the GPU at a time, so the peak is the largest
+  network (the transformer, 11.1 GB in bfloat16) plus activations. FLUX.3 has no sequential CPU offload, so it lists
+  no `lowest`: `--memory-mode lowest` is refused before anything loads, and `ABSTRACTVISION_MEMORY_MODE=lowest`, set
+  for the whole process, runs FLUX.3 as `low`. Out of GPU memory, the error suggests a smaller size and
+  `memory_mode='low'`.
+- Text-to-image sizes are rounded up to a multiple of 16. An edit runs at the size asked for when both sides are
+  multiples of 16, or at the source image's own size when it is the only image and at most 4 megapixels and 4096
+  pixels a side (the result is cropped back to it); any other size is refused with `field="width"` or
+  `field="height"` before anything loads.
+- On the base model, `guidance_scale` takes 1.0 or more; a lower value is refused with `field="guidance_scale"`.
+- The pipeline loads the snapshot's component folders: a configured weight `variant` is refused with
+  `field="variant"`. A preload warms it with one 256 x 256 image.
+- The initial noise is drawn on the processor, so a seed gives the same noise on every device.
+- The pipeline was validated on Apple silicon (MPS) against the Diffusers reference pipeline with the real weights
+  and the same initial noise. PSNR in float32: 91.2 dB at 512 x 512, 92.1 dB at 1024 x 1024, 93.4 dB for a
+  one-reference edit, 89.3 dB for a two-reference edit; in bfloat16: 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for
+  the base checkpoint (50 steps, guidance 3.5). It has not been run on a CUDA device.
+
+### Captions
+
+The model is trained on full scene captions, and a short prompt sent as typed gives generic images. Lead with the
+medium and style, then the scene, the lighting and the camera, then each subject with its colours, materials and
+position:
+
+```text
+Full-color outdoor photograph of a small red wooden fishing boat moored at a stone quay in the early morning, soft
+overcast light, eye-level view from the quay. In the foreground, coiled ropes and a blue plastic crate sit on the wet
+stones. The boat has a white cabin with a round window and a faded number painted on its bow. In the background, a row
+of pale houses with grey slate roofs lines the harbour under a pale grey sky.
+```
+
+- In an edit caption, the images are named `<ref_image_0>`, `<ref_image_1>`, ... in order (the source image first).
+- Layout is text in the caption: tag elements with `<id>` in the prose and follow the prose with a JSON list
+  `[{"id": ..., "bbox": [top, left, bottom, right], "desc": ...}]` on a 0 to 1000 grid. There is no separate layout
+  option.
+- Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language model write the caption
+  from a short prompt, with the system prompt Black Forest Labs publishes for the purpose (see
+  [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)). The CLI and
+  the backends encode exactly the text they are given.
+
+### What FLUX.3 does not take
+
+Each of these is refused by name before any weights load, on both engines: a guidance scale other than 1.0 or a
+negative prompt on the distilled model, more than 10 images, LoRA adapters, a mask, `image_strength` (`--strength`),
+outpaint and reframe. MLX-Gen also refuses, before anything loads, a width or height that is not a multiple of 16
+(except an edit of one image at that image's own size), a guidance scale below 1.0 on the base model, and
+`extra["scheduler"]`. The Diffusers backend rounds a text-to-image size up to a multiple of 16, refuses an edit size
+off the grid that is not the source's own, and refuses a base-model guidance below 1.0 when the run starts. On the
+base model, a negative prompt with guidance 1.0 has no effect (no unconditional pass runs) and is refused when the
+run starts, on both engines. FLUX.3 Video and the full FLUX.3 Image model are not
+part of the open release, and nothing in FLUX.3 Image Klein produces audio.
+
+---
+
 ## 5) Stable Diffusion 3.5 (Diffusers, gated)
 
 SD3.5 models (all gated on Hugging Face):
@@ -1943,7 +2168,7 @@ All assets referenced here were generated through AbstractVision with
   local Qwen and Wan Lightning work, q8 is the preferred prepared route when
   memory allows; q4 remains available for tighter memory budgets.
 - The current AbstractVision MLX runtime floor is
-  `mlx-gen>=0.40.4,<0.41.0`, with `mlx>=0.32.4` on macOS.
+  `mlx-gen>=0.41.0,<0.42.0`, with `mlx>=0.32.4` on macOS.
 
 MLX-Gen is validated on Apple Silicon, and the proof assets on this page are
 Apple validations. The explicit `mlx-gen` extra also installs on Linux (upstream
@@ -2008,6 +2233,10 @@ runtime capability. A structured control image (`--control-image`) runs on
 `AbstractFramework/qwen-image-8bit` only and is refused on every other model.
 
 ## Shared adapter contract
+
+The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes none in this
+release: a request with adapters is refused (`field="lora_adapters"`) before anything loads; its commands are in
+[Getting started](getting-started.md#41-flux3-image-klein).
 
 In Python, use the typed request surface:
 
@@ -2382,9 +2611,9 @@ Backends are execution engines that implement the `VisionBackend` interface ([`.
 
 Built-in backends live in [`../src/abstractvision/backends/`](../src/abstractvision/backends/):
 - `OpenAICompatibleVisionBackend` (HTTP)
-- `HuggingFaceDiffusersVisionBackend` (local Diffusers images; local Diffusers `text_to_video` groundwork is currently quarantined)
+- `HuggingFaceDiffusersVisionBackend` (local Diffusers images, FLUX.3 Image Klein on a pipeline of AbstractVision's own; local Diffusers `text_to_video` groundwork is currently quarantined)
 - `StableDiffusionCppVisionBackend` (local stable-diffusion.cpp / GGUF)
-- `MLXGenVisionBackend` / compatibility alias `MFluxVisionBackend` (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, official FIBO snapshots, shared LoRA adapters, and Wan video)
+- `MLXGenVisionBackend` / compatibility alias `MFluxVisionBackend` (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, official FIBO and FLUX.3 Image Klein snapshots, shared LoRA adapters, and Wan video)
 
 Backend config classes are re-exported from `abstractvision.backends` via lazy imports (see [`../src/abstractvision/backends/__init__.py`](../src/abstractvision/backends/__init__.py)).
 
@@ -2779,7 +3008,7 @@ For MLX-Gen, that callback reports denoise step counts; use
 MLX-Gen publishes, per model, the routes it can run (its capability rows,
 `backend.describe_routes()`), and `mlxgen generate` picks one with its planner.
 The MLX-Gen backend asks the same planner for every `image_to_image` request on
-FLUX.2, Z-Image and base Qwen-Image, and for a request on any model that sets an
+FLUX.2, FLUX.3 Image Klein, Z-Image and base Qwen-Image, and for a request on any model that sets an
 option only a route applies (`image_strength` below). The route it selects
 decides the MLX-Gen class and call; other requests run as in 0.3.37. On a model
 the engine publishes no rows for (a local folder whose own name it cannot place),
@@ -2858,7 +3087,10 @@ option, and the 0.3.37 keys `extra["images"]`, `["additional_images"]` and
 `["image_paths"]` keep working but raise `ValueError` with the typed list. The
 request runs MLX-Gen's multi-reference route: FLUX.2 klein (`Flux2KleinEdit`)
 and Qwen-Image-Edit 2509 and 2511 (`QwenImageEdit`); the first image decides the
-canvas, and no maximum count is published or enforced. A model without that
+canvas, and no maximum count is published or enforced. FLUX.3 Image Klein
+(`Flux3Klein`, rows `flux3.edit` and `flux3.multi-reference`) takes up to 10
+images in all and refuses more; on the Diffusers backend its own pipeline takes the
+same list (see [FLUX.3 Image Klein](#flux3-image-klein)). A model without that
 route (plain Qwen-Image-Edit, ERNIE, base Qwen-Image) refuses it
 (`field="reference_images"`, `supported=()`), as does a combination with a mask
 or a strength (`field=None`); every picture counts there, those of the 0.3.37
@@ -2900,6 +3132,66 @@ dropped when not a number, ignored by the FLUX.2 and Qwen-Image-Edit reference
 edits), and on the latent routes new in 0.3.38 it is read as the run's strength
 with the same clamp. It never selects a route and is not read on a masked route.
 Combined with `image_strength` it raises `ValueError`.
+
+## FLUX.3 Image Klein
+
+`black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) and
+`black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5, negative prompt) run on two engines from the
+same repository: MLX-Gen on Apple Silicon (`mlx-gen>=0.41.0`) and, elsewhere, the Diffusers backend on a pipeline
+of AbstractVision's own (`diffusers>=0.42.0`, `transformers>=4.57.0`). Both repositories are gated (FLUX Kommunity
+License v1.0). Setup, measurements and caption guidance: [Getting started](getting-started.md#41-flux3-image-klein);
+engine details: [Backends](reference/backends.md#flux3-image-klein-a-pipeline-of-abstractvisions-own).
+
+```python
+from pathlib import Path
+
+from abstractvision import VisionManager
+from abstractvision.backends import (
+    HuggingFaceDiffusersBackendConfig,
+    HuggingFaceDiffusersVisionBackend,
+    MLXGenBackendConfig,
+    MLXGenVisionBackend,
+)
+
+caption = Path("caption.txt").read_text()  # a full scene caption, not a few keywords
+
+# Apple Silicon: MLX-Gen, quantized to 8 bits at load.
+mlx = VisionManager(
+    backend=MLXGenVisionBackend(config=MLXGenBackendConfig(model="black-forest-labs/flux-3-image-klein"))
+)
+image = mlx.generate_image(caption, seed=7, quantize=8)
+
+# Other hosts: the Diffusers backend runs the FLUX.3 pipeline (bfloat16 on an accelerator).
+torch_vm = VisionManager(
+    backend=HuggingFaceDiffusersVisionBackend(
+        config=HuggingFaceDiffusersBackendConfig(model_id="black-forest-labs/flux-3-image-klein")
+    )
+)
+edit = torch_vm.edit_image(
+    Path("edit_caption.txt").read_text(),
+    image=Path("photo.png").read_bytes(),
+    reference_images=[Path("style.png").read_bytes()],
+    seed=7,
+)
+```
+
+- `generate_image` takes `width`/`height` (multiples of 16, default 1024x1024), `steps`, `seed`, and on the base
+  model `guidance_scale` (1.0 or more, default 3.5) and `negative_prompt`. On the distilled model, `guidance_scale`
+  other than 1.0 and a negative prompt raise `CapabilityNotSupportedError` naming the field, before anything loads.
+  On the base model, a `guidance_scale` below 1.0 is refused (MLX-Gen before anything loads, the Diffusers pipeline
+  when the run starts). MLX-Gen refuses a size off the 16-pixel grid; the Diffusers backend rounds it up.
+- `edit_image` takes `image` plus up to 9 `reference_images` (10 images in all). Without
+  `extra={"width": ..., "height": ...}` the result has the size of `image` when it is the only one, and the first
+  image's canvas otherwise. A size given there has sides that are multiples of 16, or is the size of `image` when it
+  is the only one (up to 4 megapixels and 4096 pixels a side); both engines refuse any other size with the off-grid
+  side as `field`. A mask, `image_strength`, outpaint, reframe and LoRA adapters are refused by name.
+- MLX-Gen takes load-time `quantize` and `memory_mode="low"`; the Diffusers pipeline lists `"default"` and `"low"`
+  on CUDA (model CPU offload, one network on the GPU at a time): a request for `"lowest"` is refused before anything
+  loads, and a process-wide `"lowest"` runs as `"low"`.
+- `cancel_event` stops a run between steps on both engines.
+- Prompt enhancement (`enhance_prompt`) is applied by the AbstractCore plugin facade only: `VisionManager` and the
+  backends refuse a request that carries it as true (see
+  [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)).
 
 ## Memory modes (`memory_mode`)
 
@@ -2968,7 +3260,7 @@ asset_or_ref = vm.generate_video(
 | MLX-Gen, Wan video | As `mlxgen generate --low-ram` on one seed: the 1 GB cache, the MLX cache cleared after every step and transformer block, the denoisers released before the decode and, on the A14B models, the inactive expert released. | Refused on every current Wan route. |
 | MLX-Gen, MiniMax-H3 | The 1 GB cache and the transformer freed before the decode (`release_transformer=True`); the next request loads the model again. | `low` plus block streaming (`stream_blocks=True`). Refused with load-time `quantize`, and with an adapter that trains the AdaLN projections. |
 | MLX-Gen, SeedVR2 upscale | As `mlxgen upscale --low-ram` on images: the 1 GB cache only. SeedVR2 keeps its own tiling and the loaded model. | Refused (SeedVR2 has no block streaming). |
-| Diffusers on CUDA | Model CPU offload. | Sequential CPU offload. |
+| Diffusers on CUDA | Model CPU offload. | Sequential CPU offload. Not listed for FLUX.3 Image Klein, which has none: refused on a request, and a process-wide `"lowest"` runs it as `low`. |
 | Diffusers on CPU or MPS | Refused. | Refused. |
 | stable-diffusion.cpp | CPU offload of the model parameters: `--offload-to-cpu` for `sd-cli`, `offload_params_to_cpu` for the Python binding. | Refused. |
 | OpenAI-compatible | Sent to a remote that lists the mode for the model in `GET /vision/models` (AbstractCore's server); refused otherwise. | As `low`. |
@@ -3154,7 +3446,9 @@ What an application embedding `VisionManager` can rely on:
   The `GenerationCancelledError` an MLX-Gen run raises carries no traceback of
   the run, so a caller that keeps it holds none of the run's memory.
 
-  Diffusers and stable-diffusion.cpp check the event before a run starts; the
+  The Diffusers backend checks the event after every step on FLUX.3 Image Klein
+  (its own pipeline) and before a run starts on every other model;
+  stable-diffusion.cpp checks it before a run starts; the
   OpenAI-compatible backend cancels its remote job on a remote that advertises
   the vision routes for the model, and elsewhere (the OpenAI API, a remote
   without those routes, a model the remote does not list) checks the event only
@@ -3363,7 +3657,7 @@ Common exceptions (defined in [`../src/abstractvision/errors.py`](../src/abstrac
 - `GenerationCancelledError` (the request's `cancel_event` was set)
 - `UnknownModelError` (model id isn’t present in the registry)
 - `OptionalDependencyMissingError` (backend dependency is missing, e.g. Diffusers/Torch)
-- `GpuOutOfMemoryError` (a CUDA out-of-memory during a Diffusers generation: the message names the model's size, its placement, what was free and what to change: a smaller canvas or fewer steps, sequential CPU offload, or the GGUF path; raised instead of torch's traceback. On MLX-Gen MiniMax-H3 routes, raised when MLX-Gen's preflight reports that the weights or a run cannot fit, naming the `memory_mode` it used and the lower ones; MLX-Gen reports this for MiniMax-H3 only)
+- `GpuOutOfMemoryError` (a CUDA out-of-memory during a Diffusers generation: the message names the model's size, its placement, what was free and what to change: a smaller canvas or fewer steps, sequential CPU offload, or the GGUF path, and for FLUX.3 Image Klein a smaller canvas or `memory_mode='low'`; raised instead of torch's traceback. On MLX-Gen MiniMax-H3 routes, raised when MLX-Gen's preflight reports that the weights or a run cannot fit, naming the `memory_mode` it used and the lower ones; MLX-Gen reports this for MiniMax-H3 only)
 --- >8 --- END FILE: docs/api.md --- >8 ---
 
 --- 8< --- FILE: docs/architecture.md --- 8< ---
@@ -3461,7 +3755,8 @@ The public API includes `text_to_video`, `image_to_video`, and `multi_view_image
   - Diffusers backend ([`../src/abstractvision/backends/huggingface_diffusers.py`](../src/abstractvision/backends/huggingface_diffusers.py))
   - stable-diffusion.cpp backend ([`../src/abstractvision/backends/stable_diffusion_cpp.py`](../src/abstractvision/backends/stable_diffusion_cpp.py))
   - MLX-Gen backend for curated Apple-first local MLX presets ([`../src/abstractvision/backends/mflux.py`](../src/abstractvision/backends/mflux.py))
-- Local MLX-Gen supports `text_to_image` for curated q4/q8 FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, and official FIBO snapshots; supports `image_to_image` for FLUX.2 klein/base, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Qwen/FIBO masked edits through route-aware runtime checks (and refuses structured control images); and supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for `text_to_video` and first-frame `image_to_video`.
+- Local MLX-Gen supports `text_to_image` for curated q4/q8 FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, official FIBO snapshots and the official FLUX.3 Image Klein repositories; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Qwen/FIBO masked edits through route-aware runtime checks (and refuses structured control images); and supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for `text_to_video` and first-frame `image_to_video`.
+- The Diffusers backend runs vendor Diffusers pipelines, except for FLUX.3 Image Klein, which runs on a pipeline of AbstractVision's own ([`../src/abstractvision/backends/flux3_torch.py`](../src/abstractvision/backends/flux3_torch.py)) built on the Diffusers and Transformers network classes. FLUX.3 runs on two local engines from the same repository: MLX-Gen on Apple Silicon and this pipeline elsewhere.
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local surfaces.
 - OpenAI-compatible HTTP can also support `text_to_video` / `image_to_video` when `text_to_video_path` / `image_to_video_path` are configured ([`../src/abstractvision/backends/openai_compatible.py`](../src/abstractvision/backends/openai_compatible.py)).
 - No built-in backend implements `multi_view_image` yet (they raise `CapabilityNotSupportedError` in `generate_angles(...)`).
@@ -3490,17 +3785,21 @@ AbstractVision can be discovered by AbstractCore via an entry point:
 flowchart LR
   AC[AbstractCore] -->|loads entry point| Plugin[AbstractVision plugin<br/>register(...)]
   Plugin --> Cap[VisionCapability<br/>(t2i/i2i/t2v/i2v)]
+  Cap -->|t2i with enhance_prompt| Text[Host text service<br/>(the AbstractCore LLM)]
+  Text -->|scene caption| Cap
   Cap --> VM[VisionManager]
-  VM --> BE{Configured backend}
+  VM --> BE{Configured or per-call backend}
   BE --> HTTP[OpenAI-compatible HTTP<br/>OpenAI or local /v1 server]
-  BE --> HF[Local Diffusers]
+  BE --> HF[Local Diffusers<br/>vendor pipelines + FLUX.3 pipeline]
+  BE --> MLX[Local MLX-Gen]
   BE --> SDCPP[Local stable-diffusion.cpp]
 ```
 
 Current plugin behavior (evidence in [`../src/abstractvision/integrations/abstractcore_plugin.py`](../src/abstractvision/integrations/abstractcore_plugin.py)):
 - Default: OpenAI HTTP with backend id `abstractvision:openai`; the legacy backend id `abstractvision:openai-compatible` remains registered and preserves compatible-endpoint defaults when selected directly.
 - Compatible endpoints should set `OPENAI_BASE_URL`; set `ABSTRACTVISION_BACKEND=openai-compatible` when you want to force compatible-endpoint semantics.
-- Local Diffusers and stable-diffusion.cpp are supported when `vision_backend` / `ABSTRACTVISION_BACKEND` selects `diffusers` or `sdcpp`.
+- Local Diffusers, MLX-Gen and stable-diffusion.cpp are supported when `vision_backend` / `ABSTRACTVISION_BACKEND` selects `diffusers`, `mlx-gen` or `sdcpp`, or per call through `provider=` or a prefixed model id (`mlx-gen/...`, `diffusers/...`).
+- `t2i(..., enhance_prompt=True)` asks the host's text service for a full scene caption before the image backend is activated; only the FLUX.3 Image Klein models have a caption profile, and backends refuse the option (see [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)).
 - A request whose provider is `endpoint:<id>` runs on that endpoint profile's OpenAI-compatible API with the profile's own base URL and key (resolved by the owning Core provider's host resolver, then the ambient `abstractcore.providers.endpoint_context` resolver, then AbstractCore's `provider_profiles`; only `openai` / `openai-compatible` profiles are accepted).
 - Configuration is read from `owner.config` keys like `vision_base_url`, `vision_model_id`, `vision_backend`, and backend-specific keys, then falls back to `ABSTRACTVISION_*` and standard OpenAI env vars where relevant.
 
@@ -3551,6 +3850,7 @@ Where AbstractVision fits:
 
 - Built-in backends implement **images**: `text_to_image` and `image_to_image`.
 - Local MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V plus task-specific Wan 2.2 A14B `text_to_video` / first-frame `image_to_video`, with `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B. MLX-Gen is validated on Apple Silicon. The explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)); the NVIDIA/Linux `gpu` and `all-gpu` profiles do not include it.
+- FLUX.3 Image Klein (distilled and base) runs text-to-image and edits with up to 10 images through MLX-Gen on Apple Silicon and through the Diffusers backend (a PyTorch pipeline of AbstractVision's own) elsewhere; see [Getting started](getting-started.md#41-flux3-image-klein).
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local runtime surfaces.
 - OpenAI-compatible HTTP can also provide `text_to_video` / `image_to_video` **when** video endpoints are configured.
 - `multi_view_image` exists in the public API (`VisionManager.generate_angles`) but no built-in backend implements it yet (they raise `CapabilityNotSupportedError`).
@@ -3714,6 +4014,25 @@ Time grows with the canvas and the step count: on the same Mac a default
 TI2V-5B clip (832x480, 121 frames, 50 steps) took about 25 minutes end to end.
 Lower `steps` for quick drafts: it changes the time, not the peak memory.
 
+## How do I run FLUX.3 Image Klein, and on which machines?
+
+Both checkpoints, `black-forest-labs/flux-3-image-klein` (distilled, 16 steps, no guidance, no negative prompt) and
+`black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5, negative prompt), are gated under the FLUX
+Kommunity License v1.0: accept it on the model page first. One download of the official repository (about 20 GB)
+serves both engines.
+
+- On Apple Silicon, MLX-Gen runs it (`mlx-gen>=0.41.0`). MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole
+  process at 1024 x 1024 and 16 steps: 63 s and 30.7 GB peak in bfloat16, 62 s and 23.3 GB with 8-bit quantization at
+  load, 75 s and 8.9 GB with 8-bit and its low-RAM mode (AbstractVision's `memory_mode="low"`).
+- On other hosts, the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs
+  `diffusers>=0.42.0` and `transformers>=4.57.0`. FLUX.3 is validated on Apple (MLX-Gen, and the torch route on MPS)
+  against the reference pipeline; the torch route has not been run on a CUDA device. With model CPU offload one
+  network is on the GPU at a time, so the largest one (the transformer, 11.1 GB in bfloat16) plus activations sets
+  the GPU peak.
+
+Write a full scene caption rather than a few keywords, or let the AbstractCore plugin write it with
+`enhance_prompt=True`. Details: [Getting started](getting-started.md#41-flux3-image-klein).
+
 ## How do I know whether a model route supports LoRA?
 
 Use provider/model discovery:
@@ -3815,12 +4134,13 @@ unless you choose the matching extra.
 ### Symptom
 
 - The first MLX-Gen model load raises `OptionalDependencyMissingError`: `The MLX-Gen backend needs
-  mlx-gen>=0.40.4,<0.41.0; mlx-gen <version> is installed` or `The MLX-Gen backend needs mlx>=0.32.4 on
+  mlx-gen>=0.41.0,<0.42.0; mlx-gen <version> is installed` or `The MLX-Gen backend needs mlx>=0.32.4 on
   macOS; mlx <version> is installed`.
 
 ### Likely cause
 
-This release calls mlx-gen 0.40.x, and on macOS needs MLX 0.32.4 or later: MLX 0.31.0 to 0.32.3 can end
+This release calls mlx-gen 0.41.x (0.41.0 is the first release with FLUX.3 Image Klein), and on macOS needs MLX
+0.32.4 or later: MLX 0.31.0 to 0.32.3 can end
 the process with a Metal "invalid resource" error during a MiniMax-H3 decode when the MLX cache is small.
 `pip install -U abstractvision` without the extra upgrades AbstractVision and keeps the mlx-gen and MLX
 already installed, so the backend checks both before it loads a model.
@@ -3828,7 +4148,7 @@ already installed, so the backend checks both before it loads a model.
 ### Fix
 
 - `pip install -U "abstractvision[mlx-gen]"` (or the profile you installed, such as `abstractvision[apple]`):
-  it installs `mlx-gen>=0.40.4,<0.41.0` and, on macOS, `mlx>=0.32.4`.
+  it installs `mlx-gen>=0.41.0,<0.42.0` and, on macOS, `mlx>=0.32.4`.
 - With the one-line installer, run the same line again.
 
 ### Verify
@@ -3870,6 +4190,98 @@ abstractvision download qwen-image-edit-2511 --provider diffusers
 
 - `abstractvision catalog --provider diffusers`
 - `abstractvision show-model Qwen/Qwen-Image-Edit-2511`
+
+## FLUX.3 Image Klein download is refused
+
+### Symptom
+
+- `abstractvision download black-forest-labs/flux-3-image-klein` (or `-base`) stops with a message naming the
+  repository page and the FLUX Kommunity License v1.0, or an HTTP 401 or 403.
+
+### Likely cause
+
+Both FLUX.3 Image Klein repositories are gated: the Hub serves their files only to a logged-in account that has
+accepted the FLUX Kommunity License v1.0 on the model page.
+
+### Fix
+
+- Open <https://huggingface.co/black-forest-labs/flux-3-image-klein> (or `-base`) while logged in and accept the
+  licence. Read its terms first: non-commercial use, with commercial use of the outputs allowed to a user or
+  organisation under US$5M of gross annual revenue that filters content or reviews outputs before release and
+  discloses AI generation where the law requires it (`abstractvision show-model` prints the catalog's summary).
+- Authenticate the download: set `HF_TOKEN`, or pass `--token`.
+- Run the same `abstractvision download ... --provider mlx-gen` (or `--provider diffusers`) again; it fetches only
+  what is missing.
+
+### Verify
+
+- `abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen --dry-run` prints the plan
+  without an access error.
+- `abstractvision show-model black-forest-labs/flux-3-image-klein` shows the download as `cached`.
+
+## FLUX.3 on the Diffusers backend: diffusers or transformers too old
+
+### Symptom
+
+- A FLUX.3 Image Klein request on the Diffusers backend raises `OptionalDependencyMissingError` when the model
+  loads: `FLUX.3 needs diffusers >= 0.42.0 (installed <version>) and transformers >= 4.57.0 (installed <version>).
+  Upgrade with: pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'`.
+
+### Likely cause
+
+The FLUX.3 pipeline builds on the network classes `Flux3Transformer2DModel` and `AutoencoderKLFlux2` (Diffusers) and
+`Qwen3VLForConditionalGeneration` (Transformers). The install profiles (`diffusers`, `gpu`, `apple`, ...) keep their
+lower floors (`diffusers>=0.36.0`), so an environment installed from them may predate those classes. The check runs
+before any weight is read.
+
+### Fix
+
+- Run the command the message gives: `pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'`.
+- On Apple silicon, the MLX-Gen backend runs the same model without them: use `--provider mlx-gen` (or the
+  `mlx-gen/` prefix through the AbstractCore plugin).
+
+### Verify
+
+- `python -c "import diffusers, transformers; print(hasattr(diffusers, 'Flux3Transformer2DModel'), hasattr(transformers, 'Qwen3VLForConditionalGeneration'))"`
+  prints `True True`.
+
+## A FLUX.3 snapshot or local folder is not recognised
+
+### Symptom
+
+- `abstractvision show-model black-forest-labs/flux-3-image-klein` reports the download as `incomplete` with one gap
+  per missing part, for example `no vae/*.safetensors` or `no text_encoder/tokenizer.json`; or
+- loading it on the Diffusers backend fails with `Local Diffusers snapshot ... is incomplete: ... (FLUX.3 files are
+  missing (...))`; or
+- a local folder holding FLUX.3 weights is not listed, or does not load as FLUX.3; or
+- on MLX-Gen, a local folder raises `OptionalDependencyMissingError`: `Could not infer MLX-Gen base model. Set
+  vision_mflux_base_model / ABSTRACTVISION_MFLUX_BASE_MODEL.`
+
+### Likely cause
+
+FLUX.3 snapshots have no `model_index.json`. The Diffusers backend recognises one by its content: the folder's
+`transformer/config.json` names `Flux3Transformer2DModel`, whatever the folder is called. A folder without that file
+(an interrupted download, or a copy of only the single-file weights at the repository root, `model.safetensors` and
+`ae.safetensors`) is not a FLUX.3 snapshot; `show-model` reports such a folder as `no model_index.json (and not a
+FLUX.3 snapshot)`. A FLUX.3 snapshot is complete only with all seven parts: `transformer/config.json`,
+`transformer/*.safetensors`, `text_encoder/config.json`, `text_encoder/*.safetensors`, `text_encoder/tokenizer.json`,
+`vae/config.json` and `vae/*.safetensors`. A cached snapshot missing one is `incomplete` on both the MLX-Gen and the
+Diffusers rows, a local folder missing one is not listed, and the Diffusers backend names the missing files before
+any component loads. Whether the weights are the distilled or the base checkpoint is read from
+that config too, never from the folder name. MLX-Gen identifies a local folder by its own name (or, inside a Hugging
+Face cache, by its repository id), so a folder named otherwise needs its base model named.
+
+### Fix
+
+- Run `abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers` (or `--provider mlx-gen`)
+  again: it fetches the `transformer/`, `vae/` and `text_encoder/` folders that are missing.
+- For a local folder on MLX-Gen, name the checkpoint: `--mflux-base-model flux3-image-klein` (or
+  `flux3-image-klein-base`), `ABSTRACTVISION_MFLUX_BASE_MODEL`, or `vision_mflux_base_model` through the AbstractCore
+  plugin.
+
+### Verify
+
+- `abstractvision show-model black-forest-labs/flux-3-image-klein` shows the download as `cached`.
 
 ## Local Diffusers `text_to_video` is experimental and currently disabled
 
@@ -3936,6 +4348,7 @@ The follow-up investigation is tracked in:
 - For MLX-Gen mask edits, use a validated masked-edit route such as `AbstractFramework/qwen-image-edit-2511-8bit`, FLUX.2 klein, Z-Image Turbo, `briaai/Fibo-Edit`, or `briaai/Fibo-Edit-RMBG`.
 - Structured control (`--control-image` / `--control-strength`, Python `control_image=` / `control_strength=`) runs on MLX-Gen's `AbstractFramework/qwen-image-8bit` only, with the ControlNet side weights in the cache (`abstractvision download InstantX/Qwen-Image-ControlNet-Union`); every other model and backend refuses a `control_image` with `CapabilityNotSupportedError` (`field="control_image"`), and MLX-Gen also refuses a `control_strength` given alone.
 - If you need a mask on another local route, use local Diffusers or `stable-diffusion.cpp` instead of expecting AbstractVision to silently fall back.
+- FLUX.3 Image Klein edits with the source image and up to 9 `reference_images`; it takes no mask, `image_strength` (`--strength`), outpaint or reframe, and refuses them by name.
 
 Notes:
 - MLX-Gen edit strength is passed as `strength` and normalized to the runtime `image_strength` parameter where the model supports it.
@@ -3953,7 +4366,8 @@ Notes:
 ### Likely cause
 
 - the adapter model card targets a different base model family
-- the selected route does not expose LoRA support
+- the selected route does not expose LoRA support (FLUX.3 Image Klein takes no adapters in this release, including
+  default adapters configured with `ABSTRACTVISION_MLX_GEN_LORA_PATHS`)
 - a Wan route requires explicit target-role assignment and none was provided
 
 ### Fix
@@ -4150,6 +4564,33 @@ Choose a model that advertises the task:
 - open `GET /v1/vision/models`
 - inspect the selected model’s `tasks` and `task_specs`
 
+## `enhance_prompt` is refused
+
+### Symptom
+
+- A request with `enhance_prompt=True` raises `CapabilityNotSupportedError` with `field="enhance_prompt"`.
+
+### Likely cause
+
+The caption is written by the AbstractCore host's language model, in-process, through the plugin's `t2i` and
+`t2i_batch`. The message says which condition applies:
+
+- the model has no caption profile (only names that identify a FLUX.3 Image Klein checkpoint have one);
+- the call is not `t2i` or `t2i_batch`: every other facade method (`i2i`, `i2i_batch`, the video, upscale and
+  multi-view methods) refuses a true `enhance_prompt`. The caption of an edit has to see the images, and the host text
+  service takes text only;
+- the owner has no host text service, or the host returned an empty caption (or only a reasoning block) or the
+  prompt unchanged;
+- the request reached a backend directly (the CLI, the playground, `VisionManager`, or an HTTP server that builds
+  AbstractVision backends itself): backends have no caption writer.
+
+### Fix
+
+- Call `llm.vision.t2i(..., enhance_prompt=True)` on an AbstractCore instance created with a text model, with
+  `black-forest-labs/flux-3-image-klein` or `-base`.
+- Everywhere else, write the full scene caption yourself and send it without `enhance_prompt` (see
+  [Getting started](getting-started.md#captions)).
+
 ## AbstractCore tool expected an artifact ref
 
 ### Symptom
@@ -4187,8 +4628,8 @@ See also:
 | Backend | Implementation | Tasks implemented | Notes |
 |---|---|---|---|
 | OpenAI-compatible HTTP | [`openai_compatible.py`](../../src/abstractvision/backends/openai_compatible.py) | `text_to_image`, `image_to_image` (+ optional `text_to_video`, `image_to_video`) | Stdlib-only (`urllib`). Video is **opt-in** via configured paths. |
-| Diffusers (local) | [`huggingface_diffusers.py`](../../src/abstractvision/backends/huggingface_diffusers.py) | `text_to_image`, `image_to_image` | Requires `abstractvision[diffusers]`. Supports cache-only/offline mode. Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local surfaces. |
-| MLX-Gen (local, Apple-first) | [`mflux.py`](../../src/abstractvision/backends/mflux.py) | `text_to_image`, `image_to_image`, `text_to_video`, `image_to_video`, `video_to_video` | Requires `abstractvision[mlx-gen]` (or compatibility extra `abstractvision[mflux]`, or `abstractvision[all-apple]`). The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Uses downloaded AbstractFramework q4/q8 MLX-Gen image preset snapshots plus official FIBO/Wan runtime snapshots from the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is legacy migration input only. |
+| Diffusers (local) | [`huggingface_diffusers.py`](../../src/abstractvision/backends/huggingface_diffusers.py) | `text_to_image`, `image_to_image` | Requires `abstractvision[diffusers]`. Supports cache-only/offline mode. Runs FLUX.3 Image Klein on a pipeline of AbstractVision's own (needs `diffusers>=0.42.0`, `transformers>=4.57.0`). Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local surfaces. |
+| MLX-Gen (local, Apple-first) | [`mflux.py`](../../src/abstractvision/backends/mflux.py) | `text_to_image`, `image_to_image`, `text_to_video`, `image_to_video`, `video_to_video` | Requires `abstractvision[mlx-gen]` (or compatibility extra `abstractvision[mflux]`, or `abstractvision[all-apple]`). The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Uses downloaded AbstractFramework q4/q8 MLX-Gen image preset snapshots plus official FIBO/FLUX.3/Wan runtime snapshots from the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is legacy migration input only. |
 | stable-diffusion.cpp (local GGUF/checkpoints) | [`stable_diffusion_cpp.py`](../../src/abstractvision/backends/stable_diffusion_cpp.py) | `text_to_image`, `image_to_image` | Uses external `sd-cli` if present, else `abstractvision[sdcpp]` python bindings. Start with single-file Stable Diffusion models; curated Qwen/FLUX GGUF presets now auto-resolve required VAE + LLM companions from the cache. |
 
 Notes:
@@ -4273,6 +4714,7 @@ Model downloads (curated):
   - `abstractvision download qwen-image-edit-2511 --provider diffusers`
   - `abstractvision download flux2-dev --provider diffusers`
   - `abstractvision download flux2-klein-4b --provider diffusers`
+  - `abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers` (gated; see [FLUX.3 Image Klein](#flux3-image-klein-a-pipeline-of-abstractvisions-own))
   - `abstractvision download z-image-turbo --provider diffusers`
 
 One-shot generation (uses the cached snapshot when present):
@@ -4308,12 +4750,79 @@ Runtime behavior notes:
 - The request-level `memory_mode` maps onto `cpu_offload` on CUDA: `"low"` needs at least model CPU offload and `"lowest"` sequential CPU offload. The request only raises the placement: the higher of the configured `cpu_offload` (or what `"auto"` picks) and the request's level runs, and a loaded pipeline with less offload is loaded again. On CPU and MPS only `"default"` is accepted; other modes raise `CapabilityNotSupportedError`. `supported_memory_modes()` and `get_capabilities()` answer from an explicit `device` directly; with `device="auto"` they answer `"default"` on macOS (no CUDA) without importing torch, and elsewhere ask torch, importing it once.
 - A repository the catalog marks `explicit_download` (the MiniMax-H3 packages and source) is never fetched by generation, even with `allow_download=True`: it loads from the cache only. A model that is not in the cache and may not be downloaded is refused before anything loads; a cached model's own load error is raised as it is.
 
+### FLUX.3 Image Klein (a pipeline of AbstractVision's own)
+
+`black-forest-labs/flux-3-image-klein` and `black-forest-labs/flux-3-image-klein-base` run on
+`Flux3TorchPipeline` ([`../../src/abstractvision/backends/flux3_torch.py`](../../src/abstractvision/backends/flux3_torch.py)),
+not on a Diffusers pipeline class. Prompt encoding, reference preparation, latent layout, the schedule, flow-map
+stepping (distilled) and classifier-free stepping (base), decoding and device placement are AbstractVision code;
+Diffusers supplies the network classes `Flux3Transformer2DModel` and `AutoencoderKLFlux2`, and Transformers
+`Qwen3VLForConditionalGeneration` and the tokenizer. Nothing else of either library runs. One loaded object serves
+`text_to_image` and `image_to_image`.
+
+- **Runtime requirement.** `diffusers>=0.42.0` and `transformers>=4.57.0`, checked when the model loads. The install
+  profiles keep their floors (`diffusers>=0.36.0`), so an older install raises `OptionalDependencyMissingError`:
+  `FLUX.3 needs diffusers >= 0.42.0 (installed <version>) and transformers >= 4.57.0 (installed <version>). Upgrade
+  with: pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'`.
+- **Dtypes.** The transformer and text encoder run in bfloat16 on an accelerator and float32 on the processor;
+  `torch_dtype="float32"` is accepted and any other value (float16 included) is refused with
+  `CapabilityNotSupportedError(field="torch_dtype")` before the weights load. The autoencoder always runs in float32,
+  the precision it is published in. The float32 retry the backend applies to vendor pipelines does not apply.
+- **Text encoder.** The Qwen3-VL-4B text encoder is loaded with only what the prompt embedding reads: the language
+  layers up to one past the last hidden state it reads (33 of 36) and no vision tower, about 1.3 GiB less resident
+  than the whole model. The files on disk are unchanged.
+- **Placement.** Without offload the three networks sit on the device. Under model CPU offload (`cpu_offload="model"`,
+  `memory_mode="low"`, or `"auto"` when the pipeline does not fit) one network is on the GPU at a time: the text
+  encoder while the prompt is encoded, the autoencoder while references are encoded and while the image is decoded,
+  and the transformer for the denoising loop; the others wait on the CPU. Sequential CPU offload is not available:
+  on CUDA the backend lists the memory modes `default` and `low` for FLUX.3, a request for `memory_mode="lowest"` is
+  refused before anything loads (`field="memory_mode"`), a process-wide `ABSTRACTVISION_MEMORY_MODE=lowest` runs as
+  `low`, and a configured `cpu_offload="sequential"` runs model CPU offload with a warning. A CUDA out-of-memory
+  raises `GpuOutOfMemoryError` suggesting a smaller width/height and, without offload, `memory_mode='low'`.
+- **Sizes.** Text-to-image rounds `width`/`height` up to a multiple of 16. An edit runs at the size asked for when
+  both sides are multiples of 16, or at the source's own size when `image` is the only image (it sits on a padded
+  canvas that is cropped back to it after decoding); any other edit size is refused before anything loads, with the
+  off-grid side as `field` (`"width"` or `"height"`).
+- **Guidance.** On the base model `guidance_scale` defaults to 3.5 and takes 1.0 or more; a lower value is refused
+  (`field="guidance_scale"`) when the run starts.
+- **Weight variants.** The pipeline loads the snapshot's component folders; a configured `variant`
+  (`HuggingFaceDiffusersBackendConfig(variant=...)`, `ABSTRACTVISION_DIFFUSERS_VARIANT`) is refused with
+  `field="variant"`.
+- **Preload.** A preload warms the pipeline with a 256 x 256 text-to-image run.
+- **Seeds.** The initial noise is drawn on the CPU, so a seed gives the same noise on CUDA, MPS and the processor.
+- **References.** `image_to_image` takes `image` plus up to 9 `reference_images` (10 images in all;
+  `supported_request_options("image_to_image")` lists `reference_images`). One image is kept whole (downscaled only
+  above 4 megapixels or 4096 pixels a side), padded to the 16-pixel grid, and the result is cropped back to its size;
+  several are each fitted under 1 megapixel and centre-cropped to the grid, and the canvas follows the first.
+  `extra["width"]`/`["height"]` set another size.
+- **Cancellation.** `cancel_event` is checked after every step and stops the run there
+  (`get_capabilities().cancellation == "step"`); vendor pipelines check it before a run only.
+- **What it refuses**, before any weights load, with `CapabilityNotSupportedError` naming the field: LoRA adapters,
+  the Rapid-AIO transformer swap, a mask (masked edits), more than 9 `reference_images`, and what the catalog marks
+  unsupported (a negative prompt on the distilled model, a `guidance_scale` other than 1.0 on it). On the base model,
+  the pipeline refuses a negative prompt with `guidance_scale=1.0` when the run starts (`field="negative_prompt"`):
+  a scale of 1.0 runs no unconditional pass, so the negative prompt would have no effect.
+- **Snapshots.** A folder is a FLUX.3 snapshot when its `transformer/config.json` names `Flux3Transformer2DModel`,
+  whatever the folder is called (a mirror, a local copy); such a snapshot has no `model_index.json`, and the cache
+  checks, the local model listing and the load path recognise it by that file. It is complete, and loads, only when
+  it holds all seven parts: `transformer/config.json`, `transformer/*.safetensors`, `text_encoder/config.json`,
+  `text_encoder/*.safetensors`, `text_encoder/tokenizer.json`, `vae/config.json` and `vae/*.safetensors`. A cached
+  snapshot that lacks one shows as `incomplete` in `show-model` and `catalog` with one gap per missing part (for
+  example `no vae/*.safetensors`), a local folder that lacks one is not listed, and loading one fails before any
+  component loads with `Local Diffusers snapshot ... is incomplete: ... (FLUX.3 files are missing (...))`. An id
+  that is not yet a folder is recognised by its name.
+- **Validation.** Validated on Apple silicon (MPS) against the Diffusers reference pipeline with the real weights and
+  the same initial noise. PSNR in float32: 91.2 dB at 512x512, 92.1 dB at 1024x1024, 93.4 dB for a one-reference edit,
+  89.3 dB for a two-reference edit; in bfloat16: 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for the base checkpoint
+  (50 steps, guidance 3.5). It has not been run on a CUDA device.
+
 ## MLX-Gen backend (local Apple-first)
 
 **When to use**
 - You want local quantized MLX generation through the optional MLX-Gen runtime. This release is validated on Apple Silicon first, and the install extra also exposes the upstream Linux/CUDA path when `mlx[cuda13]` markers apply.
 - You want the AbstractFramework-published q4/q8 prepared folders from the [AbstractFramework/mlx-gen Hugging Face collection](https://huggingface.co/collections/AbstractFramework/mlx-gen/).
 - You want the official MLX-Gen `0.40.3+` FIBO snapshots (`briaai/FIBO`, `briaai/Fibo-lite`, `briaai/Fibo-Edit`, `briaai/Fibo-Edit-RMBG`).
+- You want FLUX.3 Image Klein (`black-forest-labs/flux-3-image-klein`, `black-forest-labs/flux-3-image-klein-base`) from the official repositories, which needs `mlx-gen>=0.41.0` (the `mlx-gen` extra installs `mlx-gen>=0.41.0,<0.42.0`).
 - You want the official Prism ML Bonsai checkpoints, ternary 2-bit (`prism-ml/bonsai-image-ternary-4B-mlx-2bit`) or binary 1-bit (`prism-ml/bonsai-image-binary-4B-mlx-1bit`), for very small local `text_to_image`.
 - You want SeedVR2 single-image upscaling through canonical `AbstractFramework/seedvr2-{3b,7b}-{8bit,4bit}` packages or the official `ByteDance-Seed/SeedVR2-*` bases.
 - You want local Wan 2.2 video generation through MLX-Gen `0.40.3+`, including the prepared TI2V package and the task-specific A14B `text_to_video` / first-frame `image_to_video` packages.
@@ -4340,6 +4849,7 @@ Model presets:
   - `abstractvision download briaai/Fibo-Edit --provider mlx-gen`
   - `abstractvision download briaai/Fibo-Edit-RMBG --provider mlx-gen`
   - `abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen`
+  - `abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen` (gated: accept the FLUX Kommunity License v1.0 on the model page first)
   - `abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen`
   - `abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen`
   - `abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen`
@@ -4375,7 +4885,8 @@ Model presets:
 - Prepared local folders work as model values. For example:
   `abstractvision upscale --provider mlx-gen --model /path/to/seedvr2-7b-8bit --image ./input.png --resolution 2x --softness 0.25 --open`.
 - Bonsai ternary and Bonsai binary are pre-packed low-bit MLX artifacts, not q4/q8 prepared folders. Use the exact repo id; guidance is fixed at 1.0 and negative prompts are ignored.
-- Current shipped backend coverage includes `text_to_image` for FLUX.2 klein/base, Qwen Image, Z-Image, Z-Image Turbo, ERNIE Image Turbo, FIBO, Fibo-lite, Bonsai ternary, and Bonsai binary. `image_to_image` edits are implemented for FLUX.2 klein/base, base Qwen Image and Z-Image (latent image-to-image; Z-Image Turbo also masked), Qwen Image Edit, ERNIE Image Turbo, FIBO, Fibo-lite, Fibo-Edit, and Fibo-Edit-RMBG; `image_strength` selects FLUX.2's latent route (see [docs/api.md](../api.md#mlx-gen-image-routes)); FIBO Edit snapshots support masks where the runtime supports them, and FLUX.2 klein runs masked edits with `Flux2KleinInpaint`. `image_upscale` is implemented for SeedVR2.
+- FLUX.3 Image Klein runs from the official 16-bit repositories as the MLX-Gen models `flux3-image-klein` and `flux3-image-klein-base` (`Flux3Klein`; one instance serves text-to-image and edits). Load-time `quantize` applies (8-bit is the practical choice; 4-bit changes visible detail). The distilled model runs 16 steps and refuses a `guidance_scale` other than 1.0 and a negative prompt (`field="negative_prompt"`); the base model runs 50 steps with guidance 3.5 (sent to the engine when the request sets none), takes a negative prompt, and refuses a `guidance_scale` below 1.0. `width` and `height` must be multiples of 16, except for an edit of one image at that image's own displayed size; any other size is refused with the off-grid side as `field`. `extra["scheduler"]` is refused (`field="scheduler"`): the engine samples with its own schedule. `list_provider_models()` publishes these as constraints (`guidance_scale` `{"min": 1.0}` on the base model, `width`/`height` `{"multiple_of": 16}`). Edits run the `flux3.edit` row with one image and `flux3.multi-reference` with 2 to 10; without `extra["width"]`/`["height"]` the result has the size of a single source image, or the first image's canvas. LoRA adapters are refused before anything loads. All of these refusals come before anything loads; a negative prompt with guidance 1.0 on the base model is refused by the engine when the run starts. Measured times and memory: [Getting started](../getting-started.md#41-flux3-image-klein).
+- Current shipped backend coverage includes `text_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image, Z-Image, Z-Image Turbo, ERNIE Image Turbo, FIBO, Fibo-lite, Bonsai ternary, and Bonsai binary. `image_to_image` edits are implemented for FLUX.2 klein/base, FLUX.3 Image Klein (up to 10 images), base Qwen Image and Z-Image (latent image-to-image; Z-Image Turbo also masked), Qwen Image Edit, ERNIE Image Turbo, FIBO, Fibo-lite, Fibo-Edit, and Fibo-Edit-RMBG; `image_strength` selects FLUX.2's latent route (see [docs/api.md](../api.md#mlx-gen-image-routes)); FIBO Edit snapshots support masks where the runtime supports them, and FLUX.2 klein runs masked edits with `Flux2KleinInpaint`. `image_upscale` is implemented for SeedVR2.
 
 One-shot shell commands:
 
@@ -4459,12 +4970,12 @@ Non-curated MLX-Gen models:
 
 Runtime behavior notes:
 - MLX-Gen request normalization is backend-level, so model constraints such as fixed guidance for turbo/distilled families, minimum step counts, and unsupported negative prompts are handled the same way through the CLI/REPL, playground API, and AbstractCore.
-- Local MLX-Gen `image_to_image` is supported for FLUX.2 klein/base, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models. Route-aware masked edit is available on `AbstractFramework/qwen-image-edit-2511-8bit`, FLUX.2 klein, Z-Image Turbo, `briaai/Fibo-Edit`, and `briaai/Fibo-Edit-RMBG`; unsupported routes fail closed instead of silently dropping the mask.
+- Local MLX-Gen `image_to_image` is supported for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models. Route-aware masked edit is available on `AbstractFramework/qwen-image-edit-2511-8bit`, FLUX.2 klein, Z-Image Turbo, `briaai/Fibo-Edit`, and `briaai/Fibo-Edit-RMBG`; unsupported routes fail closed instead of silently dropping the mask.
 - Local MLX-Gen runs structured control on `AbstractFramework/qwen-image-8bit` only (`QwenImageControlNet`, see [docs/api.md](../api.md#control-image-control_image)); on any other model a typed `control_image` (CLI `--control-image`) is refused with `CapabilityNotSupportedError` (`field="control_image"`), as on every other built-in backend, and is never reinterpreted as an image edit.
 - Edit strength is passed as `strength` and normalized to MLX-Gen's `image_strength` parameter where the runtime supports it.
 - Local MLX-Gen video is implemented for `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit`, and the task-specific Wan A14B packages `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` / `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`. TI2V-5B should be run at `832x480` / `480x832` or above in practice. Wan A14B dimensions must be multiples of 16 and can still be smoke-tested at `480x240`.
 - Local MLX-Gen also serves MiniMax-H3 (`MiniMaxAI/MiniMax-H3`; packages `AbstractFramework/minimax-h3-8bit`, `-bf16`, `-4bit`): a video with a synchronized stereo soundtrack, `text_to_video` and first-frame `image_to_video`. Set `base_model` to `minimax-h3-turbo-544p`, `minimax-h3-turbo` or `minimax-h3` to pick the schedule. Requests take `soundscape`, `music`, `generate_audio`, `flow_shift` (the video shift) and `audio_shift`; MLX-Gen's capability row and its own MiniMax-H3 planning code (aspect window, prompt composition, adapter check) decide what is accepted, and every value is checked before any weights load, with an error that names the field. Results are the MP4 with its AAC track plus `GeneratedAsset.audio` and `GeneratedAsset.audio_summary()`; a track MLX-Gen could not mux is kept as a WAV (a second artifact when a store is set). `preload()` loads the model without a warm-up run, as for Wan. The weights are never downloaded during generation (gated; territorial licence). See [Video with sound](../api.md#video-with-sound-minimax-h3). `abstractvision download MiniMaxAI/MiniMax-H3 --base-model minimax-h3-turbo-544p` fetches the recommended package and the Turbo adapter.
-- Every MLX-Gen request takes `cancel_event` (stopped between steps, `GenerationCancelledError`; what stays loaded per family is listed under [Host integration](../api.md#host-integration)) and load-time `quantize` (validated against the route; refused on prepared packages); `describe_routes()` returns MLX-Gen's capability rows as JSON; progress callback errors are logged and never stop a run. The backend holds one model instance: a request with another model, adapter set, `quantize` or block streaming releases the loaded one (and clears the MLX cache) before the new one loads. Result metadata names models and adapters by repo id or file name, never by local path. Diffusers and stable-diffusion.cpp check `cancel_event` before a run and refuse `quantize` and the soundtrack options; the OpenAI-compatible backend sends them to a remote that advertises them, and cancels the remote job when `cancel_event` is set (see its section above). See [Host integration](../api.md#host-integration).
+- Every MLX-Gen request takes `cancel_event` (stopped between steps, `GenerationCancelledError`; what stays loaded per family is listed under [Host integration](../api.md#host-integration)) and load-time `quantize` (validated against the route; refused on prepared packages); `describe_routes()` returns MLX-Gen's capability rows as JSON; progress callback errors are logged and never stop a run. The backend holds one model instance: a request with another model, adapter set, `quantize` or block streaming releases the loaded one (and clears the MLX cache) before the new one loads. Result metadata names models and adapters by repo id or file name, never by local path. Diffusers (except FLUX.3, which stops between steps) and stable-diffusion.cpp check `cancel_event` before a run and refuse `quantize` and the soundtrack options; the OpenAI-compatible backend sends them to a remote that advertises them, and cancels the remote job when `cancel_event` is set (see its section above). See [Host integration](../api.md#host-integration).
 - Task-specific Wan A14B uses two guidance controls. `guidance_scale` controls the primary/high-noise stage and `guidance_2` controls the second-stage/low-noise stage. `guidance_2` is a typed video request field, CLI/REPL flag `--guidance-2`, and registry parameter default; it is not passed through `extra`.
 - Wan requests can pass `max_sequence_length` through Python `extra={...}` or CLI/REPL `--max-sequence-length`.
 - Each Wan model has its own default size (`WAN_VIDEO_DEFAULT_CANVASES`): 832x480 for TI2V-5B (121 frames at 24 fps, 50 steps) and for the A14B models (81 frames at 16 fps, 40 steps). Explicit `width`, `height`, `num_frames`, `fps` and `steps` always win. The Wan VAE decode runs in overlapping spatial tiles by default; `extra={"vae_tiling": False}` / CLI `--no-vae-tiling` decodes whole frames. Measured memory per size: [FAQ](../faq.md#how-much-memory-does-wan-video-need).
@@ -4700,7 +5211,8 @@ What the command does:
   the package on top of it. When the cache already holds the package, the tree is removed.
 - A 401 for a repository not marked gated means it does not exist, is private, or is gated: the Hub
   does not say which.
-- Gated repositories (for example the `AbstractFramework/minimax-h3-*` packages): accept the licence on
+- Gated repositories (for example the `AbstractFramework/minimax-h3-*` packages, and
+  `black-forest-labs/flux-3-image-klein` and `-base` under the FLUX Kommunity License v1.0): accept the licence on
   the repository page while logged in to Hugging Face, then authenticate (`hf auth login`, `HF_TOKEN`, or
   `--token`). A refused download ends with a message naming the page and the licence.
 - `--base-model <schedule>`: for MLX-Gen models whose schedules load an adapter, the adapter is part of
@@ -4750,7 +5262,7 @@ abstractvision download MiniMaxAI/MiniMax-H3 --allow-non-8bit   # the source rep
 ### Diffusers backend
 
 - `ABSTRACTVISION_DIFFUSERS_DEVICE` — `auto` (default), `cpu`, `cuda`, `mps`, …
-- `ABSTRACTVISION_DIFFUSERS_TORCH_DTYPE` — optional (`float16`, `bfloat16`, `float32`)
+- `ABSTRACTVISION_DIFFUSERS_TORCH_DTYPE` — optional (`float16`, `bfloat16`, `float32`); FLUX.3 Image Klein runs in `bfloat16` (the default on an accelerator) or `float32` (the default on the processor) and refuses any other value
 - `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD` — `0` (default/cache-only/offline) or `1` to permit runtime downloads
 - `ABSTRACTVISION_DIFFUSERS_AUTO_RETRY_FP32` — `1` (default) or `0` (MPS-only image fallback behavior; local video does not auto-promote above 16-bit on MPS)
 
@@ -4762,11 +5274,11 @@ Playground-only Diffusers vars:
 
 ### MLX-Gen backend (Apple-first)
 
-- `ABSTRACTVISION_MFLUX_MODEL` — exact published MLX-Gen repo id, local model path, or custom repo id (examples: `AbstractFramework/flux.2-klein-4b-4bit`, `AbstractFramework/ernie-image-turbo-8bit`, `briaai/FIBO`, `prism-ml/bonsai-image-ternary-4B-mlx-2bit`, `briaai/Fibo-Edit`, `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`, `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`, `/path/to/preset-dir`)
-- `ABSTRACTVISION_MFLUX_BASE_MODEL` — optional base family for local paths or custom repos (`flux2-klein-4b`, `flux2-klein-9b`, `flux2-klein-base-4b`, `flux2-klein-base-9b`, `bonsai-image-ternary`, `bonsai-image-binary`, `z-image`, `z-image-turbo`, `qwen-image`, `qwen-image-edit-2511`, `ernie-image-turbo`, `fibo`, `fibo-lite`, `fibo-edit`, `fibo-edit-rmbg`, `wan2.2-ti2v-5b`, `wan2.2-t2v-a14b`, `wan2.2-i2v-a14b`), or the MiniMax-H3 schedule (`minimax-h3-turbo-544p`, `minimax-h3-turbo`, `minimax-h3`)
+- `ABSTRACTVISION_MFLUX_MODEL` — exact published MLX-Gen repo id, local model path, or custom repo id (examples: `AbstractFramework/flux.2-klein-4b-4bit`, `AbstractFramework/ernie-image-turbo-8bit`, `briaai/FIBO`, `prism-ml/bonsai-image-ternary-4B-mlx-2bit`, `black-forest-labs/flux-3-image-klein`, `briaai/Fibo-Edit`, `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`, `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`, `/path/to/preset-dir`)
+- `ABSTRACTVISION_MFLUX_BASE_MODEL` — optional base family for local paths or custom repos (`flux2-klein-4b`, `flux2-klein-9b`, `flux2-klein-base-4b`, `flux2-klein-base-9b`, `flux3-image-klein`, `flux3-image-klein-base`, `bonsai-image-ternary`, `bonsai-image-binary`, `z-image`, `z-image-turbo`, `qwen-image`, `qwen-image-edit-2511`, `ernie-image-turbo`, `fibo`, `fibo-lite`, `fibo-edit`, `fibo-edit-rmbg`, `wan2.2-ti2v-5b`, `wan2.2-t2v-a14b`, `wan2.2-i2v-a14b`), or the MiniMax-H3 schedule (`minimax-h3-turbo-544p`, `minimax-h3-turbo`, `minimax-h3`)
 - `ABSTRACTVISION_MFLUX_ALLOW_DOWNLOAD` — `0` (default) or `1` to permit runtime downloads when a preset/repo is missing from the local cache, except for the repositories the catalog marks `explicit_download` (see [Downloads](#downloads))
 - `ABSTRACTVISION_MODEL_DIR` — legacy preset root only; curated downloads now land in the Hugging Face cache
-- `ABSTRACTVISION_MLX_GEN_LORA_PATHS` / `ABSTRACTVISION_MFLUX_LORA_PATHS` — optional default LoRA adapters applied by the MLX-Gen backend when a request does not carry its own `lora_adapters`
+- `ABSTRACTVISION_MLX_GEN_LORA_PATHS` / `ABSTRACTVISION_MFLUX_LORA_PATHS` — optional default LoRA adapters applied by the MLX-Gen backend when a request does not carry its own `lora_adapters`; FLUX.3 Image Klein takes no adapters, so with defaults configured its requests are refused (`field="lora_adapters"`)
 - `ABSTRACTVISION_MLX_GEN_LORA_SCALES` / `ABSTRACTVISION_MFLUX_LORA_SCALES` — optional default LoRA scales aligned with the configured default paths
 - `ABSTRACTVISION_MLX_GEN_LORA_TARGET_ROLES` / `ABSTRACTVISION_MFLUX_LORA_TARGET_ROLES` — optional default target roles aligned with the configured default paths; primarily useful for Wan routes
 - Canonical provider/model routing is `mlx-gen` / `mlx-gen/<exact-huggingface-repo>`, for example `mlx-gen/AbstractFramework/flux.2-klein-4b-4bit`. Legacy `mflux` provider values, routed ids, and env var names are accepted for compatibility, but the model id itself should be the exact published repo id.
@@ -4955,7 +5467,7 @@ Examples of additive `params` metadata used in this repo:
 - `const`: backend forces a model-specific fixed value
 - `min`: backend clamps the value upward
 - `multiple_of`: backend rounds dimensions to a required multiple
-- `supported: false`: backend drops an unsupported optional parameter
+- `supported: false`: backend drops an unsupported optional parameter, or refuses it where a value would change the result (FLUX.3 Image Klein refuses a negative prompt and a guidance scale other than 1.0 on the distilled model)
 - `auto_derived_from_input: true`: image-edit backends can infer a missing size from the input image
 
 ### Downloads (optional)
@@ -4980,6 +5492,30 @@ Some models include a `downloads` list to document what AbstractVision considers
   carry it. `gated` says only whether the Hub asks for the licence to be accepted.
 
 Download sizes are not stored: `download` and `download --dry-run` read them from the Hub listing.
+
+### Example: one repository for two engines (FLUX.3 Image Klein)
+
+`black-forest-labs/flux-3-image-klein` (distilled) and `black-forest-labs/flux-3-image-klein-base` are two entries
+whose `downloads` each list two rows on the same official repository: an `engine: "mlx-gen"`, `target: "mlx"` row
+and an `engine: "diffusers"`, `target: "diffusers"` row, both `bits: 16`, `source: "official"` and `gated: true`. A
+single download of the repository serves both engines; `--provider mlx-gen` or `--provider diffusers` picks the row,
+and the host's target order picks one when neither is named. The Diffusers row fetches the `transformer/`, `vae/` and
+`text_encoder/` folders with `modular_model_index.json` and the licence and card files, not the single-file weights
+at the repository root, `variants/` or the prompt upsampler repository.
+
+Licence fields: `license: "flux-kommunity-license"` and `license_name: "FLUX Kommunity License v1.0"`. The `notes`
+summarise the terms the catalog relies on: gated on Hugging Face (accept the licence on the repository page while
+logged in); non-commercial use only, except that a user or organisation under US$5M of gross annual revenue
+(affiliates included) may use the outputs commercially, and must then filter content or review outputs before
+release, and disclose that they were made with AI where the law requires it (licence sections 1.e, 2.a, 2.b, 2.e).
+The notes also say that the model expects a full scene caption.
+
+Task params: both tasks take `width` and `height` as `multiple_of: 16` (text-to-image default 1024), `steps` with
+`min: 2` (default 16 distilled, 50 base) and, on the distilled entry, `guidance_scale` and `negative_prompt` with
+`supported: false`; the base entry defaults `guidance_scale` to 3.5. `image_to_image` describes `reference_images`
+(up to 9 after `image`, 10 images in all) and the default size of an edit. For FLUX.3, `multiple_of` is enforced
+rather than rounded wherever the engine would not run the size: MLX-Gen refuses an off-grid size, and both engines
+refuse an off-grid edit size unless it is the size of a single source image; only Diffusers text-to-image rounds up.
 
 This metadata is descriptive, but in this repo it is maintained to align with the curated
 download surfaces exposed by `abstractvision catalog`, `abstractvision model-presets`, and
@@ -5314,8 +5850,8 @@ Current behavior:
 - OpenAI model ids are configured, not discovered dynamically. Providers may expose an OpenAI-compatible `GET /models` catalog; AbstractVision exposes it through `abstractvision provider-models`, `VisionManager.list_provider_models(...)`, and the plugin method `llm.vision.list_provider_models(...)`, but the plugin does not call it automatically or use it to select a model. The static plugin default is `gpt-image-1`; set `OPENAI_IMAGE_MODEL_ID`, `OPENAI_IMAGE_MODEL`, `ABSTRACTVISION_MODEL_ID`, or `vision_model_id` for newer provider models.
 - Compatible HTTP: set `OPENAI_BASE_URL` to a local/remote compatible `/v1` server. Set `ABSTRACTVISION_BACKEND=openai-compatible` when you want to force compatible-endpoint semantics.
 - Legacy `abstractvision:openai-compatible`: keeps compatible-endpoint defaults when that backend id is selected directly.
-- Local Diffusers: install `abstractvision[diffusers]`, then set `ABSTRACTVISION_BACKEND=diffusers` with `runwayml/stable-diffusion-v1-5` or another supported Diffusers model. It is cache-only/offline unless `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1` is set. Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local plugin surfaces.
-- Local MLX-Gen (Apple-first): install `abstractvision[mlx-gen]` (or `abstractvision[all-apple]`), then set `ABSTRACTVISION_BACKEND=mlx-gen`. The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Download exact model repos such as `abstractvision download AbstractFramework/flux.2-klein-4b-4bit --provider mlx-gen`, `abstractvision download AbstractFramework/ernie-image-turbo-8bit --provider mlx-gen`, `abstractvision download briaai/FIBO --provider mlx-gen`, `abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen`, `abstractvision download AbstractFramework/seedvr2-3b-8bit --provider mlx-gen`, `abstractvision download AbstractFramework/seedvr2-7b-8bit --provider mlx-gen`, `abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen`, `abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen`, or `abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen` (stored in the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is only a legacy import root). Use routed exact model ids such as `mlx-gen/AbstractFramework/flux.2-klein-4b-4bit`, `mlx-gen/prism-ml/bonsai-image-ternary-4B-mlx-2bit`, `mlx-gen/AbstractFramework/seedvr2-3b-8bit`, `mlx-gen/AbstractFramework/seedvr2-7b-8bit`, `mlx-gen/AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`, or `mlx-gen/AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`. q4 repos are the memory-efficient default recommendation for most generation/edit models; SeedVR2 defaults to canonical q8 packages and offers q4 packages for tighter memory. Bonsai ternary is already pre-packed at 2-bit and is selected by its exact repo id. Legacy `mflux` provider values remain accepted as aliases.
+- Local Diffusers: install `abstractvision[diffusers]`, then set `ABSTRACTVISION_BACKEND=diffusers` with `runwayml/stable-diffusion-v1-5` or another supported Diffusers model (FLUX.3 Image Klein also needs `diffusers>=0.42.0` and `transformers>=4.57.0`; see [FLUX.3 Image Klein](#flux3-image-klein-which-engine-runs-a-repository-id)). It is cache-only/offline unless `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1` is set. Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local plugin surfaces.
+- Local MLX-Gen (Apple-first): install `abstractvision[mlx-gen]` (or `abstractvision[all-apple]`), then set `ABSTRACTVISION_BACKEND=mlx-gen`. The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Download exact model repos such as `abstractvision download AbstractFramework/flux.2-klein-4b-4bit --provider mlx-gen`, `abstractvision download AbstractFramework/ernie-image-turbo-8bit --provider mlx-gen`, `abstractvision download briaai/FIBO --provider mlx-gen`, `abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen`, `abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen` (gated), `abstractvision download AbstractFramework/seedvr2-3b-8bit --provider mlx-gen`, `abstractvision download AbstractFramework/seedvr2-7b-8bit --provider mlx-gen`, `abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen`, `abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen`, or `abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen` (stored in the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is only a legacy import root). Use routed exact model ids such as `mlx-gen/AbstractFramework/flux.2-klein-4b-4bit`, `mlx-gen/prism-ml/bonsai-image-ternary-4B-mlx-2bit`, `mlx-gen/black-forest-labs/flux-3-image-klein`, `mlx-gen/AbstractFramework/seedvr2-3b-8bit`, `mlx-gen/AbstractFramework/seedvr2-7b-8bit`, `mlx-gen/AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`, or `mlx-gen/AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`. q4 repos are the memory-efficient default recommendation for most generation/edit models; SeedVR2 defaults to canonical q8 packages and offers q4 packages for tighter memory. Bonsai ternary is already pre-packed at 2-bit and is selected by its exact repo id. Legacy `mflux` provider values remain accepted as aliases.
 - stable-diffusion.cpp: set `ABSTRACTVISION_BACKEND=sdcpp` and configure either a model path or a curated model key such as `flux2-klein-base-4b`. Use an external `sd-cli`, or install `abstractvision[sdcpp]` for the python binding fallback.
 - The plugin reads AbstractCore owner config keys when present, then falls back to `ABSTRACTVISION_*` env vars.
 - Gateway/Core should pass process-level config or `owner.config` and report readiness; they should not mutate AbstractVision environment variables per request.
@@ -5637,6 +6173,79 @@ export OPENAI_BASE_URL=http://localhost:8000/v1
 # No model id: each request runs the server's default for its task. To name one, use the id the
 # server routes, its `routed_model` in GET /v1/vision/models (for example mlx-gen/<repo>).
 ```
+
+### FLUX.3 Image Klein: which engine runs a repository id
+
+`black-forest-labs/flux-3-image-klein` and `black-forest-labs/flux-3-image-klein-base` are each listed for two
+engines on the same repository (see [Backends](backends.md)). A per-call `model` decides the engine this way:
+
+- `model="mlx-gen/black-forest-labs/flux-3-image-klein"` (or `provider="mlx-gen"`) always runs MLX-Gen, and
+  `model="diffusers/black-forest-labs/flux-3-image-klein"` (also `huggingface/`, `hf/`, or `provider="diffusers"`)
+  always runs the Diffusers backend's FLUX.3 pipeline.
+- A bare name with no provider, whether the repository id in any letter case or the catalog key
+  (`flux3-image-klein`, `flux3-image-klein-base`), binds to MLX-Gen when the MLX-Gen runtime is installed (macOS or
+  Linux, with mlx-gen and MLX installed) and the repository is in the Hugging Face cache. Otherwise (the runtime
+  missing, the weights not cached, or Windows) it binds to the Diffusers backend under the repository id as the
+  catalog spells it (`black-forest-labs/flux-3-image-klein`). The same rule applies to every repository the catalog
+  lists for both engines (also `Wan-AI/Wan2.2-TI2V-5B-Diffusers`); a repository only MLX-Gen serves (an
+  `AbstractFramework/...` package) binds to MLX-Gen.
+
+AbstractCore's HTTP server routes a bare Hugging Face id to the Diffusers backend; on a Mac, send
+`mlx-gen/black-forest-labs/flux-3-image-klein` there to run MLX-Gen.
+
+### Prompt enhancement (`enhance_prompt`)
+
+FLUX.3 Image Klein is trained on full scene captions: medium and style, scene, lighting, camera, then each subject
+with its colours, materials and position. A short prompt sent as typed gives generic images. `enhance_prompt=True`
+on `t2i` or `t2i_batch` has the AbstractCore host's own language model write that caption first:
+
+```python
+png = llm.vision.t2i(
+    "a fishing boat at a stone quay in the early morning",
+    model="mlx-gen/black-forest-labs/flux-3-image-klein",
+    enhance_prompt=True,
+    seed=7,
+)
+```
+
+What it does:
+
+- The caption writer is the `vision_host_text_service` object in the owner's config (anything with a
+  `generate_text` method) when there is one, else the text service the AbstractCore host exposes to capability
+  plugins (`capability_host_context.text`), which answers with the model `llm` was created with.
+- The system prompt is the text-to-image prompt Black Forest Labs publishes with its prompt upsampler
+  (`black-forest-labs/flux-3-image-klein-pup`, Apache-2.0), packaged in
+  [`assets/prompt_enhancement_profiles.json`](../../src/abstractvision/assets/prompt_enhancement_profiles.json) with
+  its decoding settings: temperature 0, up to 3584 output tokens, no thinking. The caller's prompt is the user
+  message.
+- The bound backend checks the request first (as it checks every request, without loading anything), so a request
+  it refuses, such as a `guidance_scale` on the distilled model, raises that error and costs no text call.
+- The caption is written before the image backend is activated, so the language model's call ends before the image
+  model loads. The image is generated from the caption; with `t2i_batch`, one caption serves every image.
+- A `<think>...</think>` block the host model leaves in its answer is removed from the caption.
+- When the result is stored as an artifact (`artifact_store=...`), its tags record the typed prompt as
+  `original_prompt` and `enhance_prompt: "true"`.
+- The switch is read from the keyword or from `extra["enhance_prompt"]` (the keyword wins). It takes a boolean or the
+  words `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`; anything else is refused.
+
+Where it is refused, always with `CapabilityNotSupportedError(field="enhance_prompt", supported=(False,))` and
+before the image model loads:
+
+- a model without a caption profile. The profile covers every name that identifies a FLUX.3 Image Klein
+  checkpoint: the repository ids `black-forest-labs/flux-3-image-klein` and `-base`, the keys and aliases
+  (`flux3-image-klein`, `flux3-klein`, `flux-3-image-klein` and their `-base` forms), a mirror or package whose name
+  contains one of them (such as `unsloth/flux-3-image-klein` or an `-8bit` / `-4bit` package), a local folder so
+  named, and a Hugging Face cache path of such a repository;
+- an owner with no host text service;
+- a host that returns an empty caption (an answer that is only a reasoning block counts as empty), or the prompt
+  unchanged (a host with no language model behind the call);
+- every facade method other than `t2i` and `t2i_batch`: `i2i`, `i2i_batch`, `t2v`, `t2v_batch`, `i2v`, `i2v_batch`,
+  `v2v`, `upscale_image` / `image_upscale`, `upscale_video` and `multi_view_image` / `generate_angles` refuse a true
+  value and drop a false one, so no backend receives the switch. The caption of an edit has to see the source and
+  reference images, and the host text service takes text only: write the edit caption in full;
+- every path that does not go through the plugin facade in-process: a backend has no caption writer, so the CLI, the
+  playground, `VisionManager`, and an HTTP server that builds AbstractVision backends itself (AbstractCore's server
+  among them) refuse a request that carries `enhance_prompt` as true instead of ignoring it.
 
 ### Provider Catalog Discovery
 
@@ -6059,9 +6668,9 @@ AbstractVision stands on the shoulders of excellent open-source projects and com
 
 ## Optional runtime dependencies (declared as extras)
 
-- **Hugging Face Diffusers** (local pipeline runtime; used by the Diffusers backend): [`src/abstractvision/backends/huggingface_diffusers.py`](src/abstractvision/backends/huggingface_diffusers.py) (declared in the `diffusers`/`local`/`all` extras)
+- **Hugging Face Diffusers** (local pipeline runtime; used by the Diffusers backend, and for the FLUX.3 transformer and autoencoder classes): [`src/abstractvision/backends/huggingface_diffusers.py`](src/abstractvision/backends/huggingface_diffusers.py), [`src/abstractvision/backends/flux3_torch.py`](src/abstractvision/backends/flux3_torch.py) (declared in the `diffusers`/`local`/`all` extras)
 - **PyTorch** (tensor runtime for local inference; used via Diffusers): [`src/abstractvision/backends/huggingface_diffusers.py`](src/abstractvision/backends/huggingface_diffusers.py) (declared in the `diffusers`/`local`/`all` extras)
-- **Hugging Face Transformers** (tokenizers/encoders used by some diffusion pipelines; imported by the Diffusers backend): [`src/abstractvision/backends/huggingface_diffusers.py`](src/abstractvision/backends/huggingface_diffusers.py) (declared in the `diffusers`/`local`/`all` extras)
+- **Hugging Face Transformers** (tokenizers/encoders used by some diffusion pipelines, the FLUX.3 Qwen3-VL text encoder included; imported by the Diffusers backend): [`src/abstractvision/backends/huggingface_diffusers.py`](src/abstractvision/backends/huggingface_diffusers.py), [`src/abstractvision/backends/flux3_torch.py`](src/abstractvision/backends/flux3_torch.py) (declared in the `diffusers`/`local`/`all` extras)
 - **Accelerate** (installed for ecosystem compatibility; used transitively by some pipelines): declared in optional extras in `pyproject.toml`
 - **Safetensors** (model weight format support; used by Diffusers/Transformers): declared in optional extras in `pyproject.toml`
 - **SentencePiece** (T5/tokenizer support for some model families): declared in optional extras in `pyproject.toml`
@@ -6078,11 +6687,14 @@ AbstractVision stands on the shoulders of excellent open-source projects and com
 ## Upstream projects
 
 - **stable-diffusion.cpp** (upstream project that provides `sd-cli` and the core GGUF runtime wrapped by the bindings): [`src/abstractvision/backends/stable_diffusion_cpp.py`](src/abstractvision/backends/stable_diffusion_cpp.py)
+- **Hugging Face Diffusers FLUX.3 image processor** (the reference-image sizing rules of the FLUX.3 torch pipeline follow `src/diffusers/modular_pipelines/flux3/image_processor.py`, Apache-2.0, Copyright 2026 Black Forest Labs and The HuggingFace Team): [`src/abstractvision/backends/flux3_torch.py`](src/abstractvision/backends/flux3_torch.py)
 
 ## Referenced model/component publishers
 
 - **Comfy-Org** (component artifacts referenced by docs and download helpers for `stable-diffusion.cpp` examples, notably Qwen Image and FLUX.2 VAE files): [`docs/getting-started.md`](docs/getting-started.md), [`scripts/download_model_sets.py`](scripts/download_model_sets.py)
 - **Black Forest Labs** (official FLUX.2 upstream weights and side artifacts referenced by the capability registry and local-backend docs): [`src/abstractvision/assets/vision_model_capabilities.json`](src/abstractvision/assets/vision_model_capabilities.json), [`docs/getting-started.md`](docs/getting-started.md)
+- **Black Forest Labs FLUX.3 Image Klein** (the official `black-forest-labs/flux-3-image-klein` and `black-forest-labs/flux-3-image-klein-base` weights, under the FLUX Kommunity License v1.0, run by the MLX-Gen backend and by the FLUX.3 torch pipeline): [`src/abstractvision/assets/vision_model_capabilities.json`](src/abstractvision/assets/vision_model_capabilities.json), [`src/abstractvision/backends/flux3_torch.py`](src/abstractvision/backends/flux3_torch.py)
+- **Black Forest Labs FLUX.3 Image Klein prompt upsampler** (the text-to-image system prompt published in `black-forest-labs/flux-3-image-klein-pup`, Apache-2.0, used by `enhance_prompt`): [`src/abstractvision/assets/prompt_enhancement_profiles.json`](src/abstractvision/assets/prompt_enhancement_profiles.json)
 - **Qwen** (official Qwen Image / Qwen Image Edit upstream weights referenced by the capability registry and `stable-diffusion.cpp` component-mode docs): [`src/abstractvision/assets/vision_model_capabilities.json`](src/abstractvision/assets/vision_model_capabilities.json), [`docs/getting-started.md`](docs/getting-started.md)
 - **Unsloth** (community GGUF conversions and companion encoder files referenced by the capability registry and some GGUF download presets): [`src/abstractvision/assets/vision_model_capabilities.json`](src/abstractvision/assets/vision_model_capabilities.json), [`scripts/download_model_sets.py`](scripts/download_model_sets.py)
 - **leejet** (stable-diffusion.cpp maintainer-published runtime and GGUF conversions referenced by the `sdcpp` backend docs and GGUF download presets): [`src/abstractvision/backends/stable_diffusion_cpp.py`](src/abstractvision/backends/stable_diffusion_cpp.py), [`scripts/download_model_sets.py`](scripts/download_model_sets.py)
@@ -6102,6 +6714,126 @@ Thanks to everyone who reports issues, suggests improvements, and contributes fi
 
 --- 8< --- FILE: CHANGELOG.md --- 8< ---
 # Changelog
+
+## 0.3.40 - 2026-11-30
+
+This release adds Black Forest Labs' FLUX.3 Image Klein, distilled and base, for text-to-image and for edits with up
+to 10 images: on Apple silicon through MLX-Gen, and on other hosts through a PyTorch pipeline of AbstractVision's own
+in the Diffusers backend. Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language
+model write the full scene caption FLUX.3 expects. The MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on
+macOS, MLX 0.32.4 or later. Requests on the other models run as in 0.3.39, except for the changes listed under
+Changed.
+
+### New
+
+- **FLUX.3 Image Klein (`black-forest-labs/flux-3-image-klein`) and FLUX.3 Image Klein Base
+  (`black-forest-labs/flux-3-image-klein-base`)**, two new catalog entries for `text_to_image` and `image_to_image`.
+  The distilled model runs 16 steps by default and takes no `guidance_scale` (unset or 1.0 is accepted, any other
+  value is refused with `field="guidance_scale"`) and no `negative_prompt`; the base model runs 50 steps with guidance
+  3.5 by default, takes a `guidance_scale` of 1.0 or more (1.0 runs without classifier-free guidance), and takes a
+  negative prompt. Sizes are multiples of 16 pixels, 1024x1024 by default. An edit takes
+  `image` and up to 9 `reference_images` (10 images in all); without `width`/`height` it comes back at the size of
+  `image` with one image, and on the first image's canvas with several. LoRA adapters, a mask, `image_strength`,
+  outpaint and reframe are refused by name before anything loads. Both repositories are gated under the FLUX
+  Kommunity License v1.0 (`license: "flux-kommunity-license"`, with the display name in the new `license_name`); the
+  catalog notes summarise its terms. Each entry has an MLX-Gen row and a Diffusers row on the same official
+  repository, so one download (about 20 GB per checkpoint) serves both engines: `abstractvision download
+  black-forest-labs/flux-3-image-klein --provider mlx-gen` (or `--provider diffusers`) fetches the transformer,
+  autoencoder and text-encoder folders, not the single-file weights at the repository root, `variants/` or the prompt
+  upsampler repository. The model expects a full scene caption (medium and style, scene, lighting, each subject with
+  its colours, materials and position); a short prompt gives generic images.
+- **FLUX.3 on MLX-Gen**, as the models `flux3-image-klein` and `flux3-image-klein-base` (also `base_model` /
+  `ABSTRACTVISION_MFLUX_BASE_MODEL` values for a local folder whose name does not say which checkpoint it holds). One
+  `Flux3Klein` instance serves text-to-image and edits; an edit runs MLX-Gen's `flux3.edit` row with one image and
+  `flux3.multi-reference` with 2 to 10. Load-time `quantize` takes the engine's widths, `memory_mode="low"` runs
+  MLX-Gen's low-RAM mode, and a request for fewer than 2 steps runs 2. Refused before anything loads, with the
+  field named: a negative prompt on the distilled model, a `guidance_scale` below 1.0 on the base model, a width or
+  height that is not a multiple of 16 (except an edit of one image at that image's own displayed size), and
+  `extra["scheduler"]`. `list_provider_models()` publishes the checkpoint's defaults (the base model's guidance 3.5
+  included) and its constraints: `guidance_scale` unsupported on the distilled model and `{"min": 1.0}` on the base
+  model, `width` and `height` `{"multiple_of": 16}`.
+- **FLUX.3 on PyTorch hosts (Diffusers backend).** FLUX.3 runs on a pipeline that is AbstractVision's own
+  (`abstractvision.backends.flux3_torch`): prompt encoding, reference preparation, latent layout, schedule, flow-map
+  and classifier-free stepping, decoding and device placement are AbstractVision code; Diffusers and Transformers
+  supply only the network classes (`Flux3Transformer2DModel`, `AutoencoderKLFlux2`,
+  `Qwen3VLForConditionalGeneration`) and the tokenizer. It needs `diffusers>=0.42.0` and `transformers>=4.57.0`,
+  checked when the model loads: an older version raises `OptionalDependencyMissingError` naming the installed versions
+  and the upgrade command. The dependency floors of the install profiles are unchanged. The transformer and text
+  encoder run in bfloat16 on an accelerator and float32 on the processor (`torch_dtype="float32"` is accepted,
+  float16 is refused with `field="torch_dtype"`); the autoencoder always runs in float32. The text encoder holds only
+  what the prompt embedding reads, 33 of its 36 language layers and no vision tower, about 1.3 GiB less resident than
+  the whole Qwen3-VL-4B model. Under model CPU offload one network is on the GPU at a time. Sequential CPU offload is
+  not available: on CUDA the backend lists the memory modes `default` and `low` for FLUX.3, a request for
+  `memory_mode="lowest"` is refused before anything loads, a process-wide `ABSTRACTVISION_MEMORY_MODE=lowest` runs
+  as `low`, and a CUDA out-of-memory error suggests a smaller size and `memory_mode='low'`. Text-to-image sizes are
+  rounded up to a multiple of 16; an edit runs at a size whose sides are multiples of 16 or at the size of a single
+  source image, and any other edit size is refused with `field="width"` or `field="height"`. On the base model a
+  `guidance_scale` below 1.0 is refused. A configured weight `variant` is refused with `field="variant"`, and a
+  preload warms the pipeline at 256x256. The initial noise is drawn on the processor, so a seed gives the same noise
+  on every device. `cancel_event` stops a run between steps (`get_capabilities().cancellation == "step"`). A folder
+  is recognised as a FLUX.3 snapshot by its `transformer/config.json`, whatever its name; such a snapshot has no
+  `model_index.json`, and it is complete only with its seven parts (the configs and weights of `transformer/`,
+  `text_encoder/` and `vae/`, and `text_encoder/tokenizer.json`): a missing part is reported by name, as a gap in
+  `show-model` and before any component loads. Validated on Apple silicon
+  (MPS) against the Diffusers reference pipeline with the real weights and the same initial noise (PSNR): in float32
+  91.2 dB at 512x512, 92.1 dB at 1024x1024, 93.4 dB for a one-reference edit and 89.3 dB for a two-reference edit; in
+  bfloat16 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for the base checkpoint (50 steps, guidance 3.5). It has not been
+  run on a CUDA device.
+- **`enhance_prompt` on the AbstractCore plugin's `t2i` and `t2i_batch`.** `llm.vision.t2i(prompt,
+  model="black-forest-labs/flux-3-image-klein", enhance_prompt=True)` (also read from `extra["enhance_prompt"]`; the
+  keyword wins) has the host's language model rewrite the prompt into a full scene caption before the image backend
+  is activated, so the two models are not loaded for the same step. It uses the text-to-image system prompt Black
+  Forest Labs publishes with its prompt upsampler (`black-forest-labs/flux-3-image-klein-pup`, Apache-2.0), packaged
+  in `assets/prompt_enhancement_profiles.json` with its decoding settings (temperature 0, up to 3584 output tokens,
+  no thinking). The image is generated from the caption, one caption for every image of a batch, and the tags of a stored
+  artifact record the typed prompt (`original_prompt`) and `enhance_prompt: "true"`. The caption writer is the
+  `vision_host_text_service` object in the owner's config when there is one, else the text service of the
+  AbstractCore host (`capability_host_context.text`); a `<think>...</think>` block left in its answer is removed. The
+  bound backend checks the request before the caption is written, so a request it refuses costs no text call. The
+  caption profile covers every name that identifies one of the two FLUX.3 checkpoints: the repository ids, the
+  catalog keys and aliases, mirrors and packages named after them, local folders so named and Hugging Face cache
+  paths. A request is refused with `CapabilityNotSupportedError(field="enhance_prompt")` before the image model
+  loads when the model has no profile, the host has no text service, or the host returns an empty caption (or only
+  reasoning) or the prompt unchanged.
+- **MLX-Gen 0.41.0.** Every extra that installs MLX-Gen (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) requires
+  `mlx-gen>=0.41.0,<0.42.0` (0.3.39 required `>=0.40.4,<0.41.0`) and, on macOS, `mlx>=0.32.4` as before. 0.41.0 is
+  the first mlx-gen release with FLUX.3. Upgrade with `pip install -U "abstractvision[mlx-gen]"`. The calls
+  AbstractVision makes for the other families are unchanged.
+
+### Changed
+
+Against 0.3.39 (the entries are numbered so that others can refer to them):
+
+1. With mlx-gen 0.40.x installed, every MLX-Gen request raises `OptionalDependencyMissingError` naming
+   `mlx-gen>=0.41.0,<0.42.0`, as any version outside the pins already did.
+2. Every built-in backend refuses a request whose `extra["enhance_prompt"]` is true, with
+   `CapabilityNotSupportedError(field="enhance_prompt", supported=(False,))`, before anything loads: no backend writes
+   captions, so the CLI, the playground and `VisionManager` refuse it too. 0.3.39 passed the key on like any other
+   `extra` key. A false value (`False`, `"false"`, `"0"`, `"no"`, `"off"`) changes nothing; a value that is neither a
+   boolean nor one of those words raises the same error.
+3. Every plugin facade method other than `t2i` and `t2i_batch` (`i2i`, `i2i_batch`, `t2v`, `t2v_batch`, `i2v`,
+   `i2v_batch`, `v2v`, `upscale_image` / `image_upscale`, `upscale_video`, `multi_view_image` / `generate_angles`)
+   refuses `enhance_prompt=True` (keyword or `extra`) with the same error: captions are written for text-to-image
+   only, and the caption of an edit has to see the images, which the host text service does not take. A false value
+   is removed before the request reaches the backend.
+4. Through the AbstractCore plugin, a bare name that selects a repository the catalog lists for both MLX-Gen and the
+   Diffusers backend (`black-forest-labs/flux-3-image-klein`, `black-forest-labs/flux-3-image-klein-base` and
+   `Wan-AI/Wan2.2-TI2V-5B-Diffusers`), as the repository id in any letter case or, for FLUX.3, as the catalog key
+   (`flux3-image-klein`, `flux3-image-klein-base`), binds to MLX-Gen where the MLX-Gen runtime is installed (macOS
+   or Linux) and the repository is cached, and otherwise to the Diffusers backend under the repository id as the
+   catalog spells it. 0.3.39 bound a cached one to MLX-Gen whatever was installed, which then reported the missing
+   runtime. A repository only MLX-Gen serves binds to MLX-Gen as
+   before, and the `mlx-gen/` and `diffusers/` prefixes, or an explicit provider, decide as before.
+5. A Diffusers snapshot counts as loadable when it has `model_index.json` or is a FLUX.3 snapshot holding its seven
+   parts, in the cache states of `catalog` and `show-model`, the cached-model listings, the playground and the
+   Diffusers backend's local model discovery. The gap `show-model` reports for a snapshot that is neither reads "no
+   model_index.json (and not a FLUX.3 snapshot)"; 0.3.39 wrote "no model_index.json". A FLUX.3 snapshot that lacks a
+   part shows one gap per missing part instead (for example "no vae/*.safetensors").
+6. `show-model` prints the licence's display name after its id when the catalog gives one (`license:
+   flux-kommunity-license (FLUX Kommunity License v1.0)`), and `catalog --json` carries `license_name` for every
+   model (`null` when there is none).
+7. `abstractvision catalog` shows the LoRA status and target roles of MLX-Gen's route rows on MLX-Gen rows only; a
+   Diffusers row of a model that MLX-Gen also serves leaves them empty. 0.3.39 showed MLX-Gen's values on both.
 
 ## 0.3.39 - 2026-11-29
 
@@ -7292,14 +8024,14 @@ sdcpp = [
 # Native Apple image generation via MLX-Gen. Kept optional because it pulls
 # Apple-specific local runtime dependencies.
 mlx-gen = [
-  "mlx-gen>=0.40.4,<0.41.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
+  "mlx-gen>=0.41.0,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
 ]
 
 # Compatibility extra for callers that still install the historical MFLUX extra.
 # It intentionally installs MLX-Gen, not the retired standalone mflux package.
 mflux = [
-  "mlx-gen>=0.40.4,<0.41.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
+  "mlx-gen>=0.41.0,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
 ]
 
@@ -7319,7 +8051,7 @@ apple = [
   "peft>=0.10.0",
   "gguf>=0.10.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
-  "mlx-gen>=0.40.4,<0.41.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
+  "mlx-gen>=0.41.0,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
   "Pillow>=9.0",
 ]
@@ -7394,7 +8126,7 @@ all = [
   "peft>=0.10.0",
   "gguf>=0.10.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
-  "mlx-gen>=0.40.4,<0.41.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
+  "mlx-gen>=0.41.0,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
   "Pillow>=9.0",
 ]
@@ -7415,7 +8147,7 @@ all-apple = [
   "peft>=0.10.0",
   "gguf>=0.10.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
-  "mlx-gen>=0.40.4,<0.41.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
+  "mlx-gen>=0.41.0,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
   "Pillow>=9.0",
 ]
