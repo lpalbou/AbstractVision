@@ -212,6 +212,9 @@ serves both engines.
   network is on the GPU at a time, so the largest one (the transformer, 11.1 GB in bfloat16) plus activations sets
   the GPU peak.
 
+Both engines take plain LoRA adapters (`--lora`, `lora_adapters=[...]`) on text-to-image and edits; see
+[LoRA adapters](getting-started.md#lora-adapters) for the files they read and refuse.
+
 Write a full scene caption rather than a few keywords, or let the AbstractCore plugin write it with
 `enhance_prompt=True`. Details: [Getting started](getting-started.md#41-flux3-image-klein).
 
@@ -235,6 +238,9 @@ MLX-Gen route rows surface:
 
 Wan TI2V-5B uses one target role, `transformer`. Wan A14B routes require
 explicit `high_noise_transformer` / `low_noise_transformer` assignment.
+
+On the Diffusers backend, FLUX.3 Image Klein takes adapters on its transformer
+on every route; the catalog's LoRA columns describe MLX-Gen rows only.
 
 ## What do the capability registries mean (and what do they not mean)?
 

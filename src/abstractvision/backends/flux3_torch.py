@@ -20,6 +20,7 @@ from typing import Any, Callable
 from ..errors import CapabilityNotSupportedError, OptionalDependencyMissingError
 from ..model_cache import is_flux3_snapshot
 from .flux3_defaults import Flux3Defaults
+from .flux3_torch_lora import Flux3LoraAdapter, Flux3TorchLora, Flux3TransformerLayers
 
 Box = tuple[int, int, int, int]
 
@@ -159,11 +160,21 @@ class Flux3TorchPipeline:
         ("transformers", "Qwen3VLForConditionalGeneration"),
     )
 
-    def __init__(self, *, tokenizer: Any, text_encoder: Any, transformer: Any, vae: Any):
+    def __init__(
+        self,
+        *,
+        tokenizer: Any,
+        text_encoder: Any,
+        transformer: Any,
+        vae: Any,
+        transformer_weights: Path | None = None,
+    ):
         self.tokenizer = tokenizer
         self.text_encoder = text_encoder
         self.transformer = transformer
         self.vae = vae
+        # The snapshot's transformer folder: merged adapters are taken off by reading it again.
+        self._lora = Flux3TorchLora(transformer, transformer_weights)
         # Distilled or base is a property of the weights, never of the name they were found under.
         self.flow_map = bool(getattr(transformer.config, "flow_map", False))
         self._execution_device = next(transformer.parameters()).device
@@ -255,7 +266,30 @@ class Flux3TorchPipeline:
             vae=AutoencoderKLFlux2.from_pretrained(
                 source, subfolder="vae", torch_dtype=torch.float32, **hub
             ).eval(),
+            transformer_weights=Flux3TorchLora.transformer_folder(
+                source, cache_dir=cache_dir, revision=revision
+            ),
         )
+
+    @property
+    def adapters(self) -> tuple[Flux3LoraAdapter, ...]:
+        return self._lora.merged
+
+    def apply_adapters(self, adapters: Sequence[Flux3LoraAdapter]) -> None:
+        # The set given replaces the merged one; the same set again does nothing, an empty one
+        # restores the snapshot's weights.
+        self._lora.apply(adapters)
+
+    @staticmethod
+    def check_adapters(adapters: Sequence[Flux3LoraAdapter], *, snapshot: Path | None) -> None:
+        # Before any weight loads: each file against the recorded layers of the checkpoint the
+        # snapshot's transformer configuration names. A snapshot not on disk yet, or of a
+        # checkpoint not recorded, is checked when the adapters are merged.
+        if not adapters or snapshot is None:
+            return
+        layers = Flux3TransformerLayers.recorded(Path(snapshot) / "transformer")
+        if layers is not None:
+            Flux3TorchLora.check(adapters, layers)
 
     @property
     def components(self) -> dict:

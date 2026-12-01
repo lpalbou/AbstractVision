@@ -19,6 +19,7 @@ SOURCES = (
     "Tongyi-MAI/Z-Image", "Tongyi-MAI/Z-Image-Turbo", "Qwen/Qwen-Image", QWEN_2512_SOURCE, "Qwen/Qwen-Image-Edit",
     "Qwen/Qwen-Image-Edit-2509", "Qwen/Qwen-Image-Edit-2511", "baidu/ERNIE-Image-Turbo",
 )
+FLUX3_SOURCES = ("black-forest-labs/flux-3-image-klein", "black-forest-labs/flux-3-image-klein-base")
 
 
 def engine_source_widths():
@@ -166,6 +167,47 @@ class TestSourceRepositoryIds(RouteCase):
         (transformer / "0.safetensors").write_bytes(b"x")
         (transformer.parent / "model_index.json").unlink()
         self.assert_ambiguous(KLEIN_9B_SOURCE)  # transformer weights without model_index.json
+
+
+class TestFlux3SourceIdsWithPackages(RouteCase):
+    """A FLUX.3 source keeps its own MLX-Gen row beside its packages, so it is never ambiguous (as MiniMax-H3)."""
+
+    def setUp(self):
+        from _flux3_package_catalog import flux3_package_catalog
+
+        super().setUp()
+        # Beside the test's HF cache, which is removed with it.
+        directory = self.snapshots[FLUX2].parents[2] / "catalog"
+        directory.mkdir()
+        catalog = flux3_package_catalog(directory)
+        catalog.__enter__()
+        self.addCleanup(catalog.__exit__, None, None, None)
+
+    def cache_flux3_source(self, repo_id):
+        path = snapshot(self.snapshots[FLUX2].parents[2], repo_id)
+        (path / "modular_model_index.json").write_text("{}", encoding="utf-8")
+        return path
+
+    def test_a_cached_flux3_source_is_its_own_snapshot_and_reaches_the_backend_unchanged(self):
+        from abstractvision.backends.mflux import _ambiguous_mlx_gen_selector_choices
+        from abstractvision.integrations.abstractcore_plugin import _canonical_mflux_model_id
+
+        for repo_id in FLUX3_SOURCES:
+            with self.subTest(repo_id=repo_id):
+                self.assertEqual(_ambiguous_mlx_gen_selector_choices(repo_id), ())
+                self.assertEqual(_canonical_mflux_model_id(repo_id), repo_id)
+                source = self.cache_flux3_source(repo_id)
+                snapshot(self.snapshots[FLUX2].parents[2], f"AbstractFramework/{repo_id.rsplit('/', 1)[-1]}-8bit")
+                resolution = self.backend(repo_id)._resolve()
+                self.assertEqual((resolution.model_path, resolution.prepared), (str(source), False))
+
+    def test_the_flux3_key_maps_to_the_two_quantized_packages(self):
+        from abstractvision.backends.mflux import _ambiguous_mlx_gen_selector_choices
+
+        self.assertEqual(
+            _ambiguous_mlx_gen_selector_choices("flux3-image-klein"),
+            ("AbstractFramework/flux-3-image-klein-4bit", "AbstractFramework/flux-3-image-klein-8bit"),
+        )
 
 
 if __name__ == "__main__":

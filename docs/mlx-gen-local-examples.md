@@ -98,9 +98,9 @@ runtime capability. A structured control image (`--control-image`) runs on
 
 ## Shared adapter contract
 
-The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes none in this
-release: a request with adapters is refused (`field="lora_adapters"`) before anything loads; its commands are in
-[Getting started](getting-started.md#41-flux3-image-klein).
+The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes plain LoRA
+adapters on its text, edit and multi-reference routes; the key layouts it reads and the files it refuses are in
+[Getting started](getting-started.md#lora-adapters).
 
 In Python, use the typed request surface:
 

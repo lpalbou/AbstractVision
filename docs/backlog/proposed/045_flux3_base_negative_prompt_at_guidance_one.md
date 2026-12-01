@@ -30,7 +30,8 @@ Both engines refuse the combination, but only when the run starts, after the mod
   (`field="negative_prompt"`), after the pipeline has loaded.
 
 A caller learns of the mistake only after loading about 20 GB of weights. Every other FLUX.3 refusal (guidance on the
-distilled model, guidance below 1.0 on base for MLX-Gen, sizes, LoRA, reference count) happens before the load.
+distilled model, guidance below 1.0 on base for MLX-Gen, sizes, reference count, and on the Diffusers backend an
+adapter file it cannot take when the snapshot is on disk) happens before the load.
 
 ---
 

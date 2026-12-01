@@ -4,10 +4,10 @@
 
 This release adds Black Forest Labs' FLUX.3 Image Klein, distilled and base, for text-to-image and for edits with up
 to 10 images: on Apple silicon through MLX-Gen, and on other hosts through a PyTorch pipeline of AbstractVision's own
-in the Diffusers backend. Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language
-model write the full scene caption FLUX.3 expects. The MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on
-macOS, MLX 0.32.4 or later. Requests on the other models run as in 0.3.39, except for the changes listed under
-Changed.
+in the Diffusers backend, with plain LoRA adapters on both. Through the AbstractCore plugin,
+`t2i(..., enhance_prompt=True)` has the host's language model write the full scene caption FLUX.3 expects. The
+MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on macOS, MLX 0.32.4 or later. Requests on the other models
+run as in 0.3.39, except for the changes listed under Changed.
 
 ### New
 
@@ -18,9 +18,9 @@ Changed.
   3.5 by default, takes a `guidance_scale` of 1.0 or more (1.0 runs without classifier-free guidance), and takes a
   negative prompt. Sizes are multiples of 16 pixels, 1024x1024 by default. An edit takes
   `image` and up to 9 `reference_images` (10 images in all); without `width`/`height` it comes back at the size of
-  `image` with one image, and on the first image's canvas with several. LoRA adapters, a mask, `image_strength`,
-  outpaint and reframe are refused by name before anything loads. Both repositories are gated under the FLUX
-  Kommunity License v1.0 (`license: "flux-kommunity-license"`, with the display name in the new `license_name`); the
+  `image` with one image, and on the first image's canvas with several. Plain LoRA adapters run on both engines
+  (see below); a mask, `image_strength`, outpaint and reframe are refused by name before anything loads. Both
+  repositories are gated under the FLUX Kommunity License v1.0 (`license: "flux-kommunity-license"`, with the display name in the new `license_name`); the
   catalog notes summarise its terms. Each entry has an MLX-Gen row and a Diffusers row on the same official
   repository, so one download (about 20 GB per checkpoint) serves both engines: `abstractvision download
   black-forest-labs/flux-3-image-klein --provider mlx-gen` (or `--provider diffusers`) fetches the transformer,
@@ -64,6 +64,24 @@ Changed.
   91.2 dB at 512x512, 92.1 dB at 1024x1024, 93.4 dB for a one-reference edit and 89.3 dB for a two-reference edit; in
   bfloat16 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for the base checkpoint (50 steps, guidance 3.5). It has not been
   run on a CUDA device.
+- **LoRA adapters on FLUX.3**, on both checkpoints, for text-to-image and edits, with the shared `lora_adapters` /
+  `--lora` options; several adapters stack, each with its own scale. On MLX-Gen, the adapters of the request (or
+  the backend's configured defaults) reach `Flux3Klein` as `lora_paths` and `lora_scales` on the `flux3.text`,
+  `flux3.edit` and `flux3.multi-reference` rows, which take adapters in mlx-gen 0.41.0; another adapter set or
+  scale loads the model again. On the Diffusers backend, `abstractvision.backends.flux3_torch_lora` merges the
+  adapters into the transformer weights, without PEFT. It reads `.safetensors` files in Diffusers / PEFT names
+  (`transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`) and in Black Forest Labs / ai-toolkit / ComfyUI names
+  (`diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or `lora_down` / `lora_up` with an optional
+  `.alpha`); each layer changes by `scale * (alpha / rank) * up @ down`, with alpha from the file's per-layer
+  `.alpha` tensors, else from `lora_alpha` in its PEFT metadata, else a factor of 1. When the snapshot is on disk,
+  every file is checked against the layers recorded for its checkpoint (`assets/flux3_transformer_layers.json`)
+  before the pipeline loads. The same adapter set again does no work; another set, another scale, or a request
+  without adapters first restores the layers the previous set changed by reading them again from the snapshot. Both
+  engines refuse, with `CapabilityNotSupportedError(field="lora_adapters")` and the reason: a few-step adapter with
+  its own output heads and schedule, a distillation extract, LoKr and DoRA adapters, the flat kohya layout
+  (`lora_unet_*`), an adapter for the target-timestep embedder on the base model, and PEFT metadata that sets
+  `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`; the Diffusers backend also refuses a file that is not
+  `.safetensors` and a `target_role` other than `transformer`. A refused file changes no weight.
 - **`enhance_prompt` on the AbstractCore plugin's `t2i` and `t2i_batch`.** `llm.vision.t2i(prompt,
   model="black-forest-labs/flux-3-image-klein", enhance_prompt=True)` (also read from `extra["enhance_prompt"]`; the
   keyword wins) has the host's language model rewrite the prompt into a full scene caption before the image backend
@@ -119,6 +137,13 @@ Against 0.3.39 (the entries are numbered so that others can refer to them):
    model (`null` when there is none).
 7. `abstractvision catalog` shows the LoRA status and target roles of MLX-Gen's route rows on MLX-Gen rows only; a
    Diffusers row of a model that MLX-Gen also serves leaves them empty. 0.3.39 showed MLX-Gen's values on both.
+8. On the MLX-Gen backend, a model id that ends in `-bf16` names exactly that package, as `-8bit` and
+   `-4bit` ids already did: `minimax-h3-bf16`, `wan2.2-ti2v-5b-diffusers-bf16` and
+   `wan2.2-t2v-a14b-diffusers-bf16` run their own cached package; when it is not cached the request is refused as
+   not available in the Hugging Face cache, with the download command, or the package is downloaded when downloads
+   are allowed (never the MiniMax-H3 packages, which the catalog marks `explicit_download`). 0.3.39 ran another
+   cached package of the same model in its place, such as the 8-bit one, and reported 16 bits. An id spelled with
+   the `AbstractFramework/` owner was already exact.
 
 ## 0.3.39 - 2026-11-29
 

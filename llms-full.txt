@@ -59,13 +59,13 @@ Agent quickstart (choose the path that matches your goal):
 - **Need the model/adapter curation policy**: read `docs/reference/capabilities-registry.md`, `docs/adr/0005_curated_capability_registry_and_download_catalog.md`, and `docs/adr/0006_operator_control_configuration_precedence_and_explicit_network_use.md`.
 - **Need a single file**: open `llms-full.txt` (generated bundle of the core docs).
 - **Need local Diffusers**: install `abstractvision[diffusers]`, set `ABSTRACTVISION_BACKEND=diffusers`, pre-download `runwayml/stable-diffusion-v1-5`, or set `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1`.
-- **Need local MLX-Gen**: install `abstractvision[mlx-gen]`. MLX-Gen is validated on Apple Silicon; the extra also installs on Linux, where it is not validated yet, and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Choose exact published model ids such as `AbstractFramework/qwen-image-2512-4bit` for `t2i`, `AbstractFramework/qwen-image-edit-2511-4bit` or `briaai/Fibo-Edit` for `i2i`, `AbstractFramework/seedvr2-3b-8bit` / `AbstractFramework/seedvr2-7b-8bit` for SeedVR2 `upscale`, and `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` / `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit` for Wan A14B `t2v`/`i2v`; use typed `guidance_2` / CLI `--guidance-2` for the A14B second-stage guidance control, and `mask` for validated Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked-edit routes (`control_image` / `--control-image` runs on `AbstractFramework/qwen-image-8bit` only); pre-download with `abstractvision download ... --provider mlx-gen`.
-- **Need FLUX.3 Image Klein**: `black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) or `black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5); both gated (FLUX Kommunity License v1.0: accept it on the model page). On Apple Silicon run it through MLX-Gen (`mlx-gen>=0.41.0`, `--quantize 8` at load); elsewhere the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs `diffusers>=0.42.0` and `transformers>=4.57.0` (validated on Apple MPS against the reference pipeline; not run on CUDA). Edits take up to 10 images. Write full scene captions, or use `t2i(..., enhance_prompt=True)` through the AbstractCore plugin; see `docs/getting-started.md#41-flux3-image-klein`.
+- **Need local MLX-Gen**: install `abstractvision[mlx-gen]`. MLX-Gen is validated on Apple Silicon; the extra also installs on Linux, where it is not validated yet, and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Choose exact published model ids such as `AbstractFramework/qwen-image-2512-4bit` for `t2i`, `AbstractFramework/qwen-image-edit-2511-4bit` or `briaai/Fibo-Edit` for `i2i`, `AbstractFramework/seedvr2-3b-8bit` / `AbstractFramework/seedvr2-7b-8bit` for SeedVR2 `upscale`, and `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` / `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit` for Wan A14B `t2v`/`i2v`; use typed `guidance_2` / CLI `--guidance-2` for the A14B second-stage guidance control, and `mask` for validated Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked-edit routes (`control_image` / `--control-image` runs on `AbstractFramework/qwen-image-8bit` only); pre-download with `abstractvision download ... --provider mlx-gen`. An id that names a precision (`-8bit`, `-4bit`, `-bf16`, as in `minimax-h3-bf16`) runs exactly that package: not cached, it is refused (or downloaded where downloads are allowed), never replaced by another cached package or the source of the same model.
+- **Need FLUX.3 Image Klein**: `black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) or `black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5); both gated (FLUX Kommunity License v1.0: accept it on the model page). On Apple Silicon run it through MLX-Gen (`mlx-gen>=0.41.0`, `--quantize 8` at load); elsewhere the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs `diffusers>=0.42.0` and `transformers>=4.57.0` (validated on Apple (MLX-Gen, and the torch route on MPS); the torch route has not been run on CUDA). Edits take up to 10 images. Both engines take plain LoRA adapters (`--lora`, `lora_adapters=[...]`); see `docs/getting-started.md#lora-adapters`. Write full scene captions, or use `t2i(..., enhance_prompt=True)` through the AbstractCore plugin; see `docs/getting-started.md#41-flux3-image-klein`.
 - **Need LoRA adapters**: prefer the shared typed contract `lora_adapters=[LoRAAdapterSpec(...)]` in Python and repeated `--lora` / `--lora-scale` / `--lora-target-role` flags in the CLI. Use provider/model discovery to inspect `supports_lora`, `lora_status`, `lora_target_roles`, and `lora_validation_profile` before long runs.
 
 Reality checks (current shipped behavior, anchored in code):
 - Built-in backends implement `text_to_image`, `image_to_image`, `image_upscale`, and backend-dependent `text_to_video` / `image_to_video`.
-- FLUX.3 Image Klein (distilled and base): `text_to_image` and `image_to_image` with up to 10 images, through MLX-Gen (`mlx-gen>=0.41.0,<0.42.0`) or the Diffusers backend's own PyTorch pipeline (`diffusers>=0.42.0`, `transformers>=4.57.0`, checked at load; bfloat16 or float32; one network on the GPU at a time under model offload; on CUDA it lists `memory_mode` `default` and `low` only, a requested `"lowest"` is refused and a process-wide one runs as `low`; the text encoder keeps 33 of 36 language layers and no vision tower). Base-model guidance is at least 1.0 on both engines. Sizes are multiples of 16 (an edit of one image may also run at that image's own size); MLX-Gen refuses other sizes, the Diffusers backend rounds a text-to-image size up and refuses other edit sizes. A FLUX.3 snapshot is complete only with its seven parts (transformer, text encoder and VAE configs and weights, `text_encoder/tokenizer.json`). A bare repository id (any letter case) or catalog key through the AbstractCore plugin binds to MLX-Gen where its runtime is installed and the repository is cached, else to Diffusers; `mlx-gen/` and `diffusers/` prefixes always win. No LoRA, mask, `image_strength`, outpaint or reframe.
+- FLUX.3 Image Klein (distilled and base): `text_to_image` and `image_to_image` with up to 10 images, through MLX-Gen (`mlx-gen>=0.41.0,<0.42.0`) or the Diffusers backend's own PyTorch pipeline (`diffusers>=0.42.0`, `transformers>=4.57.0`, checked at load; bfloat16 or float32; one network on the GPU at a time under model offload; on CUDA it lists `memory_mode` `default` and `low` only, a requested `"lowest"` is refused and a process-wide one runs as `low`; the text encoder keeps 33 of 36 language layers and no vision tower). Base-model guidance is at least 1.0 on both engines. Sizes are multiples of 16 (an edit of one image may also run at that image's own size); MLX-Gen refuses other sizes, the Diffusers backend rounds a text-to-image size up and refuses other edit sizes. A FLUX.3 snapshot is complete only with its seven parts (transformer, text encoder and VAE configs and weights, `text_encoder/tokenizer.json`). A bare repository id (any letter case) or catalog key through the AbstractCore plugin binds to MLX-Gen where its runtime is installed and the repository is cached, else to Diffusers; `mlx-gen/` and `diffusers/` prefixes always win. Plain LoRA adapters on both engines, on every route of both checkpoints: Diffusers / PEFT names (`transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`) or Black Forest Labs / ai-toolkit / ComfyUI names (`diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or `lora_down`/`lora_up` with an optional `.alpha`); each layer changes by `scale * (alpha / rank) * up @ down` (per-layer `.alpha` tensors, else PEFT `lora_alpha` from the metadata, else 1); several adapters stack with their own scales. Refused with `field="lora_adapters"` and the reason: few-step adapters with their own output heads and schedule, distillation extracts, LoKr/DoRA, the flat kohya layout, a target-timestep-embedder adapter on the base model, PEFT `alpha_pattern`/`rank_pattern`/`use_rslora`/`use_dora`. MLX-Gen reloads the model for another adapter set or scale; the Diffusers backend merges adapters into the transformer with its own code (no PEFT), checks the files before the pipeline loads when the snapshot is on disk, reads `.safetensors` only, and on a change of set or scale restores the touched layers by reading them again from the snapshot. No mask, `image_strength`, outpaint or reframe.
 - `enhance_prompt=True` works only on the AbstractCore plugin's `t2i` / `t2i_batch`, in-process, for the FLUX.3 models: the host's language model writes the scene caption with Black Forest Labs' published upsampler system prompt before the image model loads. The bound backend checks the request before the caption is written. Every other facade method (edits, video, upscale, multi-view), the CLI, the playground, `VisionManager` and every backend refuse it (`field="enhance_prompt"`).
 - Local MLX-Gen supports curated q4/q8 image presets, official FIBO image snapshots, the official FLUX.3 Image Klein repositories, the two pre-packed Bonsai checkpoints (ternary 2-bit and binary 1-bit, `text_to_image`), FLUX.2/Qwen multi-reference image edits, latent image-to-image, outpaint and reframe, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, canonical SeedVR2 q8/q4 image upscaling packages and SeedVR2 video restoration (`video_upscale`), shared LoRA adapters, and Wan 2.2 TI2V plus task-specific Wan 2.2 A14B `text_to_video` / first-frame `image_to_video`, with `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B.
 - Wan video defaults live in one per-model table (`WAN_VIDEO_DEFAULT_CANVASES` in `backends/mflux.py`): 832x480 for TI2V-5B (121 frames, 24 fps, 50 steps) and the A14B models (81 frames, 16 fps, 40 steps); explicit `width`/`height`/`num_frames`/`fps`/`steps` override them. The VAE decode is tiled by default (`extra={"vae_tiling": False}` / `--no-vae-tiling` to disable); measured memory per size is in `docs/faq.md`.
@@ -122,6 +122,7 @@ Reality checks (current shipped behavior, anchored in code):
 - [src/abstractvision/backends/openai_compatible.py](src/abstractvision/backends/openai_compatible.py): OpenAI-compatible HTTP backend (+ optional video)
 - [src/abstractvision/backends/huggingface_diffusers.py](src/abstractvision/backends/huggingface_diffusers.py): local Diffusers backend (local images; experimental local video groundwork)
 - [src/abstractvision/backends/flux3_torch.py](src/abstractvision/backends/flux3_torch.py): FLUX.3 Image Klein PyTorch pipeline used by the Diffusers backend
+- [src/abstractvision/backends/flux3_torch_lora.py](src/abstractvision/backends/flux3_torch_lora.py): LoRA adapters merged into that pipeline's transformer (key layouts, alpha, refusals, restore from the snapshot)
 - [src/abstractvision/prompt_enhancement.py](src/abstractvision/prompt_enhancement.py): `enhance_prompt` caption profile and caption writer call
 - [src/abstractvision/backends/stable_diffusion_cpp.py](src/abstractvision/backends/stable_diffusion_cpp.py): stable-diffusion.cpp backend (GGUF via `sd-cli` or python bindings)
 - [src/abstractvision/adapter_capabilities.py](src/abstractvision/adapter_capabilities.py): adapter capability registry loader + validator
@@ -190,7 +191,7 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; the MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
+- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; a model id that names a precision (such as `minimax-h3-bf16`) runs exactly that package; the MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
 - Local MLX-Gen supports `text_to_image` for curated FLUX.2, FLUX.3 Image Klein, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
@@ -383,7 +384,10 @@ generated outputs, see [MLX-Gen local examples](docs/mlx-gen-local-examples.md).
 Select q4 or q8 by using the exact published model id, for example
 `AbstractFramework/flux.2-klein-4b-4bit` or
 `AbstractFramework/flux.2-klein-4b-8bit`. Quantization is metadata of the
-published model folder, not a generation-time override.
+published model folder, not a generation-time override. An id that names a
+precision (`-8bit`, `-4bit`, `-bf16`) runs exactly that package: when it is
+not cached it is refused (or downloaded where downloads are allowed), never
+replaced by another cached package of the same model.
 
 The shipped MLX-Gen backend currently supports curated q4/q8 prepared folders
 for `flux2-klein-4b`, `flux2-klein-9b`, `flux2-klein-base-4b`,
@@ -479,8 +483,19 @@ of pale houses with grey slate roofs lines the harbour under a pale grey sky.
 ```
 
 Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's
-language model write that caption from a short prompt. The full guide, with
-measured times and memory: [FLUX.3 Image Klein](docs/getting-started.md#41-flux3-image-klein).
+language model write that caption from a short prompt.
+
+Both engines take plain LoRA adapters through the shared `--lora` /
+`lora_adapters` options, in Diffusers / PEFT or Black Forest Labs / ai-toolkit /
+ComfyUI key layouts; few-step adapters with their own output heads,
+distillation extracts, LoKr and DoRA are refused with the reason:
+
+```bash
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+```
+
+The full guide, with adapters and measured times and memory:
+[FLUX.3 Image Klein](docs/getting-started.md#41-flux3-image-klein).
 
 ### Wan video sizes and memory
 
@@ -1011,7 +1026,7 @@ Public API surface: [`VisionManager`](../src/abstractvision/vision_manager.py) e
 
 Built-in backends implement:
 - **Images**: Diffusers, stable-diffusion.cpp, MLX-Gen, OpenAI-compatible HTTP ([`../src/abstractvision/backends/`](../src/abstractvision/backends/))
-- **Current local policy**: FLUX.3 Image Klein runs through MLX-Gen on Apple Silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere. MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with `video_to_video` on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)), and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Local Diffusers `text_to_video` is experimental and temporarily disabled from normal local surfaces.
+- **Current local policy**: FLUX.3 Image Klein runs through MLX-Gen on Apple Silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both. MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with `video_to_video` on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)), and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Local Diffusers `text_to_video` is experimental and temporarily disabled from normal local surfaces.
 - **Video**:
   - MLX-Gen for Wan 2.2 local `text_to_video` and first-frame `image_to_video`
   - OpenAI-compatible HTTP for optional `text_to_video` / `image_to_video` when endpoints are configured ([`openai_compatible.py`](../src/abstractvision/backends/openai_compatible.py))
@@ -1954,11 +1969,54 @@ of pale houses with grey slate roofs lines the harbour under a pale grey sky.
   [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)). The CLI and
   the backends encode exactly the text they are given.
 
+### LoRA adapters
+
+Both engines apply plain LoRA adapters to the FLUX.3 transformer, on the distilled and the base model, for
+text-to-image and for edits. They take the shared adapter options: repeated `--lora` (a local `.safetensors` file, a
+Hugging Face repository id, or `repo:file.safetensors`) with `--lora-scale` in the same order, or
+`lora_adapters=[LoRAAdapterSpec(...)]` in Python. Several adapters stack, each with its own scale.
+
+```bash
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider diffusers --model black-forest-labs/flux-3-image-klein --image ./photo.png --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --lora ./adapters/ink-outline.safetensors --lora-scale 0.5 "$(cat edit_caption.txt)" --open
+```
+
+- **Key layouts.** Two layouts are read: Diffusers / PEFT names, such as
+  `transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`, and Black Forest Labs / ai-toolkit / ComfyUI names, such
+  as `diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or `lora_down.weight` / `lora_up.weight`
+  with an optional per-layer `.alpha`. At most one wrapper prefix (`base_model.model.model.`, `base_model.model.`,
+  `lora_unet.`, `lora_transformer.`) and then one component prefix (`transformer.`, `diffusion_model.`) are removed.
+  Every key must match one layer of the transformer, with a down and an up matrix of the layer's shape, in F16, BF16
+  or F32.
+- **Scale and alpha.** Each layer's weight changes by `scale * (alpha / rank) * up @ down`, where `scale` is the
+  request's (`--lora-scale`, 1.0 by default) and `rank` is the rank of the layer's matrices. A file with per-layer
+  `.alpha` tensors takes each layer's alpha from its own tensor (a layer without one uses a factor of 1) and reads
+  nothing else. A file without them takes `lora_alpha` from the PEFT configuration Diffusers saves in its metadata
+  (`lora_adapter_metadata`), with one rank for every layer; without `lora_alpha` the factor is 1.
+- **Refused files.** A file the model cannot take as a plain LoRA is refused with
+  `CapabilityNotSupportedError(field="lora_adapters")` and a message that names the file and the reason: a few-step
+  adapter that brings its own output heads and schedule; a distillation extract (use the distilled model
+  `flux3-image-klein` instead); LoKr and DoRA adapters; the flat kohya layout (`lora_unet_*` names: re-export with
+  dotted names); an adapter for the target-timestep embedder on the base model, which has none (run it on
+  `flux3-image-klein`); a PEFT configuration that sets `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`;
+  keys that match no layer, an incomplete pair, a shape that does not fit, and F64 tensors. A refused file changes no
+  weight.
+- **On MLX-Gen**, the adapters go to the engine with the model, which checks them when it loads; a different adapter
+  set, or a different scale, loads the model again.
+- **On the Diffusers backend**, AbstractVision merges the adapters into the transformer weights with its own code
+  (PEFT is not used) and reads `.safetensors` files only. When the snapshot is on disk, every file is checked before
+  the pipeline loads; otherwise it is checked before any weight changes. An adapter given by repository id is read
+  from the Hugging Face cache unless downloads are allowed (`ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1`). A
+  `--lora-target-role` other than `transformer` is refused. The same adapter set again does no work. A different
+  set, a different scale, or a request without adapters first puts back the original weights of every layer the
+  previous set changed, read again from the snapshot's transformer files, so the cost of a change grows with the
+  number of layers the adapters touch.
+
 ### What FLUX.3 does not take
 
 Each of these is refused by name before any weights load, on both engines: a guidance scale other than 1.0 or a
-negative prompt on the distilled model, more than 10 images, LoRA adapters, a mask, `image_strength` (`--strength`),
-outpaint and reframe. MLX-Gen also refuses, before anything loads, a width or height that is not a multiple of 16
+negative prompt on the distilled model, more than 10 images, a mask, `image_strength` (`--strength`), outpaint and
+reframe. MLX-Gen also refuses, before anything loads, a width or height that is not a multiple of 16
 (except an edit of one image at that image's own size), a guidance scale below 1.0 on the base model, and
 `extra["scheduler"]`. The Diffusers backend rounds a text-to-image size up to a multiple of 16, refuses an edit size
 off the grid that is not the source's own, and refuses a base-model guidance below 1.0 when the run starts. On the
@@ -2234,9 +2292,9 @@ runtime capability. A structured control image (`--control-image`) runs on
 
 ## Shared adapter contract
 
-The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes none in this
-release: a request with adapters is refused (`field="lora_adapters"`) before anything loads; its commands are in
-[Getting started](getting-started.md#41-flux3-image-klein).
+The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes plain LoRA
+adapters on its text, edit and multi-reference routes; the key layouts it reads and the files it refuses are in
+[Getting started](getting-started.md#lora-adapters).
 
 In Python, use the typed request surface:
 
@@ -3184,7 +3242,13 @@ edit = torch_vm.edit_image(
   `extra={"width": ..., "height": ...}` the result has the size of `image` when it is the only one, and the first
   image's canvas otherwise. A size given there has sides that are multiples of 16, or is the size of `image` when it
   is the only one (up to 4 megapixels and 4096 pixels a side); both engines refuse any other size with the off-grid
-  side as `field`. A mask, `image_strength`, outpaint, reframe and LoRA adapters are refused by name.
+  side as `field`. A mask, `image_strength`, outpaint and reframe are refused by name.
+- Both methods take `lora_adapters=[LoRAAdapterSpec(source=..., scale=...)]` on both engines: plain LoRA files in
+  Diffusers / PEFT or Black Forest Labs / ai-toolkit / ComfyUI key layouts, stacked in order, each with its own
+  scale. A file that is not a plain LoRA for this transformer (a few-step adapter with its own output heads, a
+  distillation extract, LoKr or DoRA, the flat kohya layout, among others) raises
+  `CapabilityNotSupportedError(field="lora_adapters")` with the reason. The layouts, how `scale` and alpha combine,
+  and the cost of changing adapters: [Getting started](getting-started.md#lora-adapters).
 - MLX-Gen takes load-time `quantize` and `memory_mode="low"`; the Diffusers pipeline lists `"default"` and `"low"`
   on CUDA (model CPU offload, one network on the GPU at a time): a request for `"lowest"` is refused before anything
   loads, and a process-wide `"lowest"` runs as `"low"`.
@@ -3504,6 +3568,10 @@ Wan TI2V-5B uses one role, `transformer`. Wan A14B routes require explicit
 `high_noise_transformer` / `low_noise_transformer` assignment. Provider catalogs
 surface exact-route LoRA truth through `supports_lora`, `lora_status`,
 `lora_target_roles`, and `lora_validation_profile`.
+
+FLUX.3 Image Klein takes the same contract on MLX-Gen and on the Diffusers
+backend, whose own pipeline merges the adapters into the transformer weights
+(see [FLUX.3 Image Klein](#flux3-image-klein)).
 
 ## Passing advanced backend parameters (`extra`)
 
@@ -4030,6 +4098,9 @@ serves both engines.
   network is on the GPU at a time, so the largest one (the transformer, 11.1 GB in bfloat16) plus activations sets
   the GPU peak.
 
+Both engines take plain LoRA adapters (`--lora`, `lora_adapters=[...]`) on text-to-image and edits; see
+[LoRA adapters](getting-started.md#lora-adapters) for the files they read and refuse.
+
 Write a full scene caption rather than a few keywords, or let the AbstractCore plugin write it with
 `enhance_prompt=True`. Details: [Getting started](getting-started.md#41-flux3-image-klein).
 
@@ -4053,6 +4124,9 @@ MLX-Gen route rows surface:
 
 Wan TI2V-5B uses one target role, `transformer`. Wan A14B routes require
 explicit `high_noise_transformer` / `low_noise_transformer` assignment.
+
+On the Diffusers backend, FLUX.3 Image Klein takes adapters on its transformer
+on every route; the catalog's LoRA columns describe MLX-Gen rows only.
 
 ## What do the capability registries mean (and what do they not mean)?
 
@@ -4366,9 +4440,11 @@ Notes:
 ### Likely cause
 
 - the adapter model card targets a different base model family
-- the selected route does not expose LoRA support (FLUX.3 Image Klein takes no adapters in this release, including
-  default adapters configured with `ABSTRACTVISION_MLX_GEN_LORA_PATHS`)
+- the selected route does not expose LoRA support (default adapters configured with
+  `ABSTRACTVISION_MLX_GEN_LORA_PATHS` count as the request's)
 - a Wan route requires explicit target-role assignment and none was provided
+- a FLUX.3 Image Klein adapter file is not a plain LoRA (see
+  [A FLUX.3 LoRA adapter is refused](#a-flux3-lora-adapter-is-refused))
 
 ### Fix
 
@@ -4386,6 +4462,43 @@ Notes:
 - confirm the generated metadata includes requested/applied LoRA details such as
   `requested_lora_adapters`, `lora_application_reports`,
   `lora_applied_file_count`, and `lora_applied_target_count`
+
+## A FLUX.3 LoRA adapter is refused
+
+### Symptom
+
+- A FLUX.3 Image Klein request with `--lora` (or `lora_adapters=[...]`) raises `CapabilityNotSupportedError` with
+  `field="lora_adapters"` and a message that names the adapter file.
+
+### Likely cause
+
+Both engines read plain LoRA files in two key layouts (Diffusers / PEFT names, and Black Forest Labs / ai-toolkit /
+ComfyUI names) and refuse, with the reason in the message:
+
+- a few-step adapter with its own output heads and schedule (it is not a plain LoRA);
+- a distillation extract (use the distilled model `flux3-image-klein` instead);
+- LoKr and DoRA adapters;
+- the flat kohya layout (`lora_unet_*` names);
+- an adapter for the target-timestep embedder, on the base model, which has none;
+- a PEFT configuration in the file's metadata that sets `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`;
+- keys that match no transformer layer (the message lists the first ones), an incomplete down/up pair, or matrices
+  whose shape does not fit the layer (an adapter trained for another model).
+
+On the Diffusers backend, a file that is not `.safetensors` and a `target_role` other than `transformer` are refused
+too, and a repository id that is not in the Hugging Face cache is named as not found while downloads are off.
+
+### Fix
+
+- Use a plain LoRA trained for FLUX.3 Image Klein, in one of the two layouts.
+- Run an adapter made for the distilled model, or one that adapts the target-timestep embedder, on
+  `flux3-image-klein`.
+- Re-export a flat kohya file with dotted names.
+- Download a repository adapter first (`abstractvision download <repo-id>`), or allow runtime downloads.
+
+### Verify
+
+- Rerun with the replacement file: the result metadata lists it under `requested_lora_adapters`. A refused file
+  changes no weight, so requests without it run on the model as loaded.
 
 ## Wan video runs out of memory or is slow
 
@@ -4797,8 +4910,30 @@ Diffusers supplies the network classes `Flux3Transformer2DModel` and `Autoencode
   `extra["width"]`/`["height"]` set another size.
 - **Cancellation.** `cancel_event` is checked after every step and stops the run there
   (`get_capabilities().cancellation == "step"`); vendor pipelines check it before a run only.
-- **What it refuses**, before any weights load, with `CapabilityNotSupportedError` naming the field: LoRA adapters,
-  the Rapid-AIO transformer swap, a mask (masked edits), more than 9 `reference_images`, and what the catalog marks
+- **LoRA adapters.** `lora_adapters` (and the CLI's `--lora` flags) apply plain LoRA files to the transformer,
+  merged into its weights by `Flux3TorchLora`
+  ([`../../src/abstractvision/backends/flux3_torch_lora.py`](../../src/abstractvision/backends/flux3_torch_lora.py));
+  PEFT is not used. A source is a `.safetensors` file, a folder or a repository id (its top-level
+  `pytorch_lora_weights.safetensors`, else its only `.safetensors` file; with several, name one with `weight_name`,
+  `subfolder` or `repo:file.safetensors`), read from the Hugging Face cache unless downloads are allowed. Two key
+  layouts are read, Diffusers / PEFT names (`transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`) and Black
+  Forest Labs / ai-toolkit / ComfyUI names (`diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or
+  `lora_down` / `lora_up` with an optional `.alpha`). Each layer changes by `scale * (alpha / rank) * up @ down`:
+  alpha from the file's per-layer `.alpha` tensors when it has any, else `lora_alpha` from the PEFT configuration
+  in its metadata, else a factor of 1. Several adapters stack, each with its own scale. When the snapshot is on disk,
+  every file is checked against the layers recorded for its checkpoint
+  ([`../../src/abstractvision/assets/flux3_transformer_layers.json`](../../src/abstractvision/assets/flux3_transformer_layers.json))
+  before the pipeline loads; otherwise before any weight changes. Refused with `field="lora_adapters"` and the
+  reason: a few-step adapter with its own output heads and schedule, a distillation extract, LoKr and DoRA, the
+  flat kohya layout (`lora_unet_*`), an adapter for the target-timestep embedder on the base model, PEFT metadata
+  that sets `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`, a file that is not `.safetensors`, keys
+  that match no layer, an incomplete pair, a shape that does not fit, F64 tensors, and a `target_role` other than
+  `transformer`. The same set again does no work; a different set, a different scale, or a request without
+  adapters first restores every layer the previous set changed, reading those weights again from the snapshot's
+  transformer files. MLX-Gen applies the same rules
+  (see [Getting started](../getting-started.md#lora-adapters)).
+- **What it refuses**, before any weights load, with `CapabilityNotSupportedError` naming the field: the Rapid-AIO
+  transformer swap, a mask (masked edits), more than 9 `reference_images`, and what the catalog marks
   unsupported (a negative prompt on the distilled model, a `guidance_scale` other than 1.0 on it). On the base model,
   the pipeline refuses a negative prompt with `guidance_scale=1.0` when the run starts (`field="negative_prompt"`):
   a scale of 1.0 runs no unconditional pass, so the negative prompt would have no effect.
@@ -4862,6 +4997,12 @@ Model presets:
 - `abstractvision t2i`, `abstractvision i2i`, and Python callers select q4/q8
   by exact model id. Quantization is metadata of the published folder, not a
   generation-time parameter.
+- A model id that names a precision (`-8bit`, `-4bit` or `-bf16`, as in `AbstractFramework/minimax-h3-bf16`,
+  `minimax-h3-bf16` or `wan2.2-ti2v-5b-diffusers-bf16`) names exactly that package. Its own cached snapshot runs;
+  when it is not cached, the request is refused as not available in the Hugging Face cache, with the download
+  command, or the package is downloaded when the backend allows downloads (never a repository the catalog marks
+  `explicit_download`, such as the MiniMax-H3 packages). Another cached package of the same model, or its cached
+  source repository, never runs in its place.
 - A source repository id (`black-forest-labs/FLUX.2-klein-4B`, `Tongyi-MAI/Z-Image`, `Qwen/Qwen-Image-2512`,
   `baidu/ERNIE-Image-Turbo`, ...) whose own snapshot is in the Hugging Face cache is that model: it runs the
   released 16-bit weights, unquantized, as `mlxgen generate --model <id>` does, even when one of its
@@ -4885,7 +5026,7 @@ Model presets:
 - Prepared local folders work as model values. For example:
   `abstractvision upscale --provider mlx-gen --model /path/to/seedvr2-7b-8bit --image ./input.png --resolution 2x --softness 0.25 --open`.
 - Bonsai ternary and Bonsai binary are pre-packed low-bit MLX artifacts, not q4/q8 prepared folders. Use the exact repo id; guidance is fixed at 1.0 and negative prompts are ignored.
-- FLUX.3 Image Klein runs from the official 16-bit repositories as the MLX-Gen models `flux3-image-klein` and `flux3-image-klein-base` (`Flux3Klein`; one instance serves text-to-image and edits). Load-time `quantize` applies (8-bit is the practical choice; 4-bit changes visible detail). The distilled model runs 16 steps and refuses a `guidance_scale` other than 1.0 and a negative prompt (`field="negative_prompt"`); the base model runs 50 steps with guidance 3.5 (sent to the engine when the request sets none), takes a negative prompt, and refuses a `guidance_scale` below 1.0. `width` and `height` must be multiples of 16, except for an edit of one image at that image's own displayed size; any other size is refused with the off-grid side as `field`. `extra["scheduler"]` is refused (`field="scheduler"`): the engine samples with its own schedule. `list_provider_models()` publishes these as constraints (`guidance_scale` `{"min": 1.0}` on the base model, `width`/`height` `{"multiple_of": 16}`). Edits run the `flux3.edit` row with one image and `flux3.multi-reference` with 2 to 10; without `extra["width"]`/`["height"]` the result has the size of a single source image, or the first image's canvas. LoRA adapters are refused before anything loads. All of these refusals come before anything loads; a negative prompt with guidance 1.0 on the base model is refused by the engine when the run starts. Measured times and memory: [Getting started](../getting-started.md#41-flux3-image-klein).
+- FLUX.3 Image Klein runs from the official 16-bit repositories as the MLX-Gen models `flux3-image-klein` and `flux3-image-klein-base` (`Flux3Klein`; one instance serves text-to-image and edits). Load-time `quantize` applies (8-bit is the practical choice; 4-bit changes visible detail). The distilled model runs 16 steps and refuses a `guidance_scale` other than 1.0 and a negative prompt (`field="negative_prompt"`); the base model runs 50 steps with guidance 3.5 (sent to the engine when the request sets none), takes a negative prompt, and refuses a `guidance_scale` below 1.0. `width` and `height` must be multiples of 16, except for an edit of one image at that image's own displayed size; any other size is refused with the off-grid side as `field`. `extra["scheduler"]` is refused (`field="scheduler"`): the engine samples with its own schedule. `list_provider_models()` publishes these as constraints (`guidance_scale` `{"min": 1.0}` on the base model, `width`/`height` `{"multiple_of": 16}`). Edits run the `flux3.edit` row with one image and `flux3.multi-reference` with 2 to 10; without `extra["width"]`/`["height"]` the result has the size of a single source image, or the first image's canvas. LoRA adapters (the request's, or the configured defaults) reach `Flux3Klein` as `lora_paths` and `lora_scales` on all three rows, as for the other families, and a different adapter set or scale loads the model again. MLX-Gen checks the files when it loads the model, with the same rules as the Diffusers backend's pipeline (see [Getting started](../getting-started.md#lora-adapters)). The other refusals come before anything loads; a negative prompt with guidance 1.0 on the base model is refused by the engine when the run starts. Measured times and memory: [Getting started](../getting-started.md#41-flux3-image-klein).
 - Current shipped backend coverage includes `text_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image, Z-Image, Z-Image Turbo, ERNIE Image Turbo, FIBO, Fibo-lite, Bonsai ternary, and Bonsai binary. `image_to_image` edits are implemented for FLUX.2 klein/base, FLUX.3 Image Klein (up to 10 images), base Qwen Image and Z-Image (latent image-to-image; Z-Image Turbo also masked), Qwen Image Edit, ERNIE Image Turbo, FIBO, Fibo-lite, Fibo-Edit, and Fibo-Edit-RMBG; `image_strength` selects FLUX.2's latent route (see [docs/api.md](../api.md#mlx-gen-image-routes)); FIBO Edit snapshots support masks where the runtime supports them, and FLUX.2 klein runs masked edits with `Flux2KleinInpaint`. `image_upscale` is implemented for SeedVR2.
 
 One-shot shell commands:
@@ -5278,7 +5419,7 @@ Playground-only Diffusers vars:
 - `ABSTRACTVISION_MFLUX_BASE_MODEL` — optional base family for local paths or custom repos (`flux2-klein-4b`, `flux2-klein-9b`, `flux2-klein-base-4b`, `flux2-klein-base-9b`, `flux3-image-klein`, `flux3-image-klein-base`, `bonsai-image-ternary`, `bonsai-image-binary`, `z-image`, `z-image-turbo`, `qwen-image`, `qwen-image-edit-2511`, `ernie-image-turbo`, `fibo`, `fibo-lite`, `fibo-edit`, `fibo-edit-rmbg`, `wan2.2-ti2v-5b`, `wan2.2-t2v-a14b`, `wan2.2-i2v-a14b`), or the MiniMax-H3 schedule (`minimax-h3-turbo-544p`, `minimax-h3-turbo`, `minimax-h3`)
 - `ABSTRACTVISION_MFLUX_ALLOW_DOWNLOAD` — `0` (default) or `1` to permit runtime downloads when a preset/repo is missing from the local cache, except for the repositories the catalog marks `explicit_download` (see [Downloads](#downloads))
 - `ABSTRACTVISION_MODEL_DIR` — legacy preset root only; curated downloads now land in the Hugging Face cache
-- `ABSTRACTVISION_MLX_GEN_LORA_PATHS` / `ABSTRACTVISION_MFLUX_LORA_PATHS` — optional default LoRA adapters applied by the MLX-Gen backend when a request does not carry its own `lora_adapters`; FLUX.3 Image Klein takes no adapters, so with defaults configured its requests are refused (`field="lora_adapters"`)
+- `ABSTRACTVISION_MLX_GEN_LORA_PATHS` / `ABSTRACTVISION_MFLUX_LORA_PATHS` — optional default LoRA adapters applied by the MLX-Gen backend when a request does not carry its own `lora_adapters`; they count as the request's adapters, so on FLUX.2, FLUX.3 Image Klein, Z-Image and Qwen-Image a route whose MLX-Gen row takes no adapters refuses the request (`field="lora_adapters"`)
 - `ABSTRACTVISION_MLX_GEN_LORA_SCALES` / `ABSTRACTVISION_MFLUX_LORA_SCALES` — optional default LoRA scales aligned with the configured default paths
 - `ABSTRACTVISION_MLX_GEN_LORA_TARGET_ROLES` / `ABSTRACTVISION_MFLUX_LORA_TARGET_ROLES` — optional default target roles aligned with the configured default paths; primarily useful for Wan routes
 - Canonical provider/model routing is `mlx-gen` / `mlx-gen/<exact-huggingface-repo>`, for example `mlx-gen/AbstractFramework/flux.2-klein-4b-4bit`. Legacy `mflux` provider values, routed ids, and env var names are accepted for compatibility, but the model id itself should be the exact published repo id.
@@ -6719,10 +6860,10 @@ Thanks to everyone who reports issues, suggests improvements, and contributes fi
 
 This release adds Black Forest Labs' FLUX.3 Image Klein, distilled and base, for text-to-image and for edits with up
 to 10 images: on Apple silicon through MLX-Gen, and on other hosts through a PyTorch pipeline of AbstractVision's own
-in the Diffusers backend. Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language
-model write the full scene caption FLUX.3 expects. The MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on
-macOS, MLX 0.32.4 or later. Requests on the other models run as in 0.3.39, except for the changes listed under
-Changed.
+in the Diffusers backend, with plain LoRA adapters on both. Through the AbstractCore plugin,
+`t2i(..., enhance_prompt=True)` has the host's language model write the full scene caption FLUX.3 expects. The
+MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on macOS, MLX 0.32.4 or later. Requests on the other models
+run as in 0.3.39, except for the changes listed under Changed.
 
 ### New
 
@@ -6733,9 +6874,9 @@ Changed.
   3.5 by default, takes a `guidance_scale` of 1.0 or more (1.0 runs without classifier-free guidance), and takes a
   negative prompt. Sizes are multiples of 16 pixels, 1024x1024 by default. An edit takes
   `image` and up to 9 `reference_images` (10 images in all); without `width`/`height` it comes back at the size of
-  `image` with one image, and on the first image's canvas with several. LoRA adapters, a mask, `image_strength`,
-  outpaint and reframe are refused by name before anything loads. Both repositories are gated under the FLUX
-  Kommunity License v1.0 (`license: "flux-kommunity-license"`, with the display name in the new `license_name`); the
+  `image` with one image, and on the first image's canvas with several. Plain LoRA adapters run on both engines
+  (see below); a mask, `image_strength`, outpaint and reframe are refused by name before anything loads. Both
+  repositories are gated under the FLUX Kommunity License v1.0 (`license: "flux-kommunity-license"`, with the display name in the new `license_name`); the
   catalog notes summarise its terms. Each entry has an MLX-Gen row and a Diffusers row on the same official
   repository, so one download (about 20 GB per checkpoint) serves both engines: `abstractvision download
   black-forest-labs/flux-3-image-klein --provider mlx-gen` (or `--provider diffusers`) fetches the transformer,
@@ -6779,6 +6920,24 @@ Changed.
   91.2 dB at 512x512, 92.1 dB at 1024x1024, 93.4 dB for a one-reference edit and 89.3 dB for a two-reference edit; in
   bfloat16 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for the base checkpoint (50 steps, guidance 3.5). It has not been
   run on a CUDA device.
+- **LoRA adapters on FLUX.3**, on both checkpoints, for text-to-image and edits, with the shared `lora_adapters` /
+  `--lora` options; several adapters stack, each with its own scale. On MLX-Gen, the adapters of the request (or
+  the backend's configured defaults) reach `Flux3Klein` as `lora_paths` and `lora_scales` on the `flux3.text`,
+  `flux3.edit` and `flux3.multi-reference` rows, which take adapters in mlx-gen 0.41.0; another adapter set or
+  scale loads the model again. On the Diffusers backend, `abstractvision.backends.flux3_torch_lora` merges the
+  adapters into the transformer weights, without PEFT. It reads `.safetensors` files in Diffusers / PEFT names
+  (`transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`) and in Black Forest Labs / ai-toolkit / ComfyUI names
+  (`diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or `lora_down` / `lora_up` with an optional
+  `.alpha`); each layer changes by `scale * (alpha / rank) * up @ down`, with alpha from the file's per-layer
+  `.alpha` tensors, else from `lora_alpha` in its PEFT metadata, else a factor of 1. When the snapshot is on disk,
+  every file is checked against the layers recorded for its checkpoint (`assets/flux3_transformer_layers.json`)
+  before the pipeline loads. The same adapter set again does no work; another set, another scale, or a request
+  without adapters first restores the layers the previous set changed by reading them again from the snapshot. Both
+  engines refuse, with `CapabilityNotSupportedError(field="lora_adapters")` and the reason: a few-step adapter with
+  its own output heads and schedule, a distillation extract, LoKr and DoRA adapters, the flat kohya layout
+  (`lora_unet_*`), an adapter for the target-timestep embedder on the base model, and PEFT metadata that sets
+  `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`; the Diffusers backend also refuses a file that is not
+  `.safetensors` and a `target_role` other than `transformer`. A refused file changes no weight.
 - **`enhance_prompt` on the AbstractCore plugin's `t2i` and `t2i_batch`.** `llm.vision.t2i(prompt,
   model="black-forest-labs/flux-3-image-klein", enhance_prompt=True)` (also read from `extra["enhance_prompt"]`; the
   keyword wins) has the host's language model rewrite the prompt into a full scene caption before the image backend
@@ -6834,6 +6993,13 @@ Against 0.3.39 (the entries are numbered so that others can refer to them):
    model (`null` when there is none).
 7. `abstractvision catalog` shows the LoRA status and target roles of MLX-Gen's route rows on MLX-Gen rows only; a
    Diffusers row of a model that MLX-Gen also serves leaves them empty. 0.3.39 showed MLX-Gen's values on both.
+8. On the MLX-Gen backend, a model id that ends in `-bf16` names exactly that package, as `-8bit` and
+   `-4bit` ids already did: `minimax-h3-bf16`, `wan2.2-ti2v-5b-diffusers-bf16` and
+   `wan2.2-t2v-a14b-diffusers-bf16` run their own cached package; when it is not cached the request is refused as
+   not available in the Hugging Face cache, with the download command, or the package is downloaded when downloads
+   are allowed (never the MiniMax-H3 packages, which the catalog marks `explicit_download`). 0.3.39 ran another
+   cached package of the same model in its place, such as the 8-bit one, and reported 16 bits. An id spelled with
+   the `AbstractFramework/` owner was already exact.
 
 ## 0.3.39 - 2026-11-29
 

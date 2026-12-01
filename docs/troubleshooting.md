@@ -271,9 +271,11 @@ Notes:
 ### Likely cause
 
 - the adapter model card targets a different base model family
-- the selected route does not expose LoRA support (FLUX.3 Image Klein takes no adapters in this release, including
-  default adapters configured with `ABSTRACTVISION_MLX_GEN_LORA_PATHS`)
+- the selected route does not expose LoRA support (default adapters configured with
+  `ABSTRACTVISION_MLX_GEN_LORA_PATHS` count as the request's)
 - a Wan route requires explicit target-role assignment and none was provided
+- a FLUX.3 Image Klein adapter file is not a plain LoRA (see
+  [A FLUX.3 LoRA adapter is refused](#a-flux3-lora-adapter-is-refused))
 
 ### Fix
 
@@ -291,6 +293,43 @@ Notes:
 - confirm the generated metadata includes requested/applied LoRA details such as
   `requested_lora_adapters`, `lora_application_reports`,
   `lora_applied_file_count`, and `lora_applied_target_count`
+
+## A FLUX.3 LoRA adapter is refused
+
+### Symptom
+
+- A FLUX.3 Image Klein request with `--lora` (or `lora_adapters=[...]`) raises `CapabilityNotSupportedError` with
+  `field="lora_adapters"` and a message that names the adapter file.
+
+### Likely cause
+
+Both engines read plain LoRA files in two key layouts (Diffusers / PEFT names, and Black Forest Labs / ai-toolkit /
+ComfyUI names) and refuse, with the reason in the message:
+
+- a few-step adapter with its own output heads and schedule (it is not a plain LoRA);
+- a distillation extract (use the distilled model `flux3-image-klein` instead);
+- LoKr and DoRA adapters;
+- the flat kohya layout (`lora_unet_*` names);
+- an adapter for the target-timestep embedder, on the base model, which has none;
+- a PEFT configuration in the file's metadata that sets `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`;
+- keys that match no transformer layer (the message lists the first ones), an incomplete down/up pair, or matrices
+  whose shape does not fit the layer (an adapter trained for another model).
+
+On the Diffusers backend, a file that is not `.safetensors` and a `target_role` other than `transformer` are refused
+too, and a repository id that is not in the Hugging Face cache is named as not found while downloads are off.
+
+### Fix
+
+- Use a plain LoRA trained for FLUX.3 Image Klein, in one of the two layouts.
+- Run an adapter made for the distilled model, or one that adapts the target-timestep embedder, on
+  `flux3-image-klein`.
+- Re-export a flat kohya file with dotted names.
+- Download a repository adapter first (`abstractvision download <repo-id>`), or allow runtime downloads.
+
+### Verify
+
+- Rerun with the replacement file: the result metadata lists it under `requested_lora_adapters`. A refused file
+  changes no weight, so requests without it run on the model as loaded.
 
 ## Wan video runs out of memory or is slow
 

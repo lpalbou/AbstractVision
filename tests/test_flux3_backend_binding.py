@@ -4,6 +4,9 @@ A cached repository the catalog lists for both engines (the official FLUX.3 and 
 binds to MLX-Gen only where the MLX-Gen runtime is installed, on any platform; without it, it binds to
 the Diffusers route under the repository id, whichever spelling the catalog accepts named it. Explicit `mlx-gen/` and `diffusers/` prefixes keep winning, and a repository
 listed for MLX-Gen only binds to MLX-Gen whether or not the runtime is installed.
+
+All of it holds as well once the catalog lists AbstractFramework packages beside the official FLUX.3 rows: the
+key then selects a package on MLX-Gen, and still names the official repository the Diffusers route serves.
 """
 
 import contextlib
@@ -20,6 +23,9 @@ SRC_DIR = REPO_ROOT / "src"
 sys.path.insert(0, str(SRC_DIR))
 
 from abstractvision import model_downloads  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _flux3_package_catalog import flux3_package_catalog, package_id  # noqa: E402
 
 FLUX3 = "black-forest-labs/flux-3-image-klein"
 FLUX3_KEY = "flux3-image-klein"
@@ -222,6 +228,73 @@ class TestSharedRepositoryBinding(unittest.TestCase):
             self.assertTrue(_has_local_mflux_preset(FLUX2_PACKAGE))
         with self._host(mlx_gen_installed=True, platform="win32"):
             self.assertFalse(_has_local_mflux_preset(FLUX3))
+
+
+class TestSharedRepositoryBindingWithPackages(TestSharedRepositoryBinding):
+    """Every binding above, with -8bit, -4bit and -bf16 packages listed beside each official FLUX.3 row."""
+
+    def setUp(self):
+        super().setUp()
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(flux3_package_catalog(Path(stack.enter_context(tempfile.TemporaryDirectory()))))
+
+    def test_the_key_still_names_the_official_repository_and_a_package_names_itself(self):
+        from abstractvision.integrations.abstractcore_plugin import _shared_repository_for_diffusers
+        from abstractvision.model_downloads import find_model_preset
+
+        # The key selects the recommended package on MLX-Gen.
+        preset = find_model_preset(FLUX3_KEY, target="mlx", engine="mlx-gen", require_8bit=False)
+        self.assertEqual(preset.repo_id, package_id("flux-3-image-klein", "8bit"))
+        for model, expected in (
+            (FLUX3_KEY, FLUX3),
+            (FLUX3, FLUX3),
+            (FLUX3.upper(), FLUX3),
+            ("flux3-image-klein-base", f"{FLUX3}-base"),
+            (f"{FLUX3}-base", f"{FLUX3}-base"),
+            (package_id("flux-3-image-klein", "8bit"), None),
+            ("flux-3-image-klein-8bit", None),
+            (package_id("flux-3-image-klein", "bf16"), None),
+            ("flux-3-image-klein-bf16", None),
+            (package_id("flux-3-image-klein-base", "4bit"), None),
+        ):
+            with self.subTest(model=model):
+                self.assertEqual(_shared_repository_for_diffusers(model), expected)
+
+    def test_a_cached_package_binds_to_mlx_gen_whatever_is_installed(self):
+        for name in ("8bit", "bf16"):
+            package = package_id("flux-3-image-klein", name)
+            _make_snapshot(self.cache, package, ("transformer/0.safetensors",))
+            for installed in (False, True):
+                with self.subTest(package=package, mlx_gen_installed=installed):
+                    binding = self._bind(package, mlx_gen_installed=installed, platform="darwin")
+
+                    self.assertEqual(binding["backend_kind"], "mlx-gen")
+                    self.assertEqual(binding["model"], package)
+
+
+class TestSharedRepositoryAnswersElsewhere(unittest.TestCase):
+    """A package made from a repository that the catalog lists for Diffusers only is not a shared repository."""
+
+    def test_packages_and_keys_of_other_families_keep_their_answer(self):
+        from abstractvision.integrations.abstractcore_plugin import _shared_repository_for_diffusers
+
+        model_downloads._all_presets.cache_clear()
+        self.addCleanup(model_downloads._all_presets.cache_clear)
+        for model, expected in (
+            ("AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit", None),
+            ("wan2.2-ti2v-5b-diffusers-bf16", None),
+            (WAN_TI2V, WAN_TI2V),
+            ("qwen-image", None),
+            ("Qwen/Qwen-Image-2512", None),
+            ("minimax-h3", None),
+            ("AbstractFramework/minimax-h3-bf16", None),
+            ("MiniMaxAI/MiniMax-H3", None),
+            (FLUX2_PACKAGE, None),
+            ("not-a-catalog-name", None),
+        ):
+            with self.subTest(model=model):
+                self.assertEqual(_shared_repository_for_diffusers(model), expected)
 
 
 if __name__ == "__main__":

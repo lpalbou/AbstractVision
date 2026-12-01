@@ -1,7 +1,7 @@
 """FLUX.3 Image Klein on the MLX-Gen backend, with a stand-in engine class, stand-in capability
 rows and a stand-in planner shaped as mlx-gen publishes them for the family (flux3.text,
-flux3.edit, flux3.multi-reference, none taking a LoRA adapter). Nothing here needs mlx-gen, MLX
-or weights."""
+flux3.edit, flux3.multi-reference, each taking LoRA adapters; a test can set the rows to take none).
+Nothing here needs mlx-gen, MLX or weights."""
 
 from __future__ import annotations
 
@@ -31,11 +31,20 @@ class _ModelConfig:
         return f"config:{model_name}"
 
 
+class _Engine:
+    # Whether mlx-gen's FLUX.3 rows take LoRA adapters (reset to True before each test).
+    supports_lora = True
+
+
 def _rows(model):
     # The rows mlx-gen publishes for a FLUX.3 checkpoint: the base one takes a negative prompt.
     base = "base" in str(model).lower()
-    common = {"handler_id": "flux3.generate", "dimension_multiple": 16, "supports_lora": False}
-    common.update(supports_negative_prompt=base, supports_guidance=base, lora_status="unsupported")
+    common = {"handler_id": "flux3.generate", "dimension_multiple": 16, "supports_lora": _Engine.supports_lora}
+    common.update(
+        supports_negative_prompt=base,
+        supports_guidance=base,
+        lora_status="supported" if _Engine.supports_lora else "unsupported",
+    )
     return SimpleNamespace(
         family="flux3",
         capabilities=(
@@ -82,9 +91,9 @@ def _get_model_capabilities(model, base_model=None):
 def _resolve_generation_plan(model, task, image_count, **flags):
     PLANS.append({"model": model, "task": task, "image_count": image_count, **flags})
     if task == "image-to-image" and image_count == 1:
-        return SimpleNamespace(capability_id="flux3.edit", supports_lora=False)
+        return SimpleNamespace(capability_id="flux3.edit", supports_lora=_Engine.supports_lora)
     if task == "image-to-image" and 2 <= image_count <= 10:
-        return SimpleNamespace(capability_id="flux3.multi-reference", supports_lora=False)
+        return SimpleNamespace(capability_id="flux3.multi-reference", supports_lora=_Engine.supports_lora)
     raise _TaskInferenceError(f"no {task} route for {image_count} images")
 
 
@@ -93,6 +102,7 @@ class Flux3Case(unittest.TestCase):
         EVENTS.clear()
         PLANS.clear()
         Flux3Klein.fail_with = None
+        _Engine.supports_lora = True
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         self.cache = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -386,36 +396,114 @@ class TestFlux3TextToImage(Flux3Case):
             self.inits()[0][2]["model_config"], "config:black-forest-labs/flux-3-image-klein-base"
         )
 
-    def test_lora_adapters_are_refused_before_anything_loads(self):
-        from abstractvision.types import ImageEditRequest, ImageGenerationRequest, LoRAAdapterSpec
-
-        adapters = (LoRAAdapterSpec(source=ADAPTER),)
-        for name, run in (
-            (
-                "text_to_image",
-                lambda b: b.generate_image(
-                    ImageGenerationRequest(prompt="a kite", lora_adapters=adapters)
-                ),
-            ),
-            (
-                "image_to_image",
-                lambda b: b.edit_image(
-                    ImageEditRequest(prompt="a kite", image=SOURCE, lora_adapters=adapters)
-                ),
-            ),
-        ):
-            for backend in (self.distilled(), self.base()):
-                with self.subTest(task=name):
-                    error = self.assert_refused(
-                        lambda run=run, backend=backend: run(backend), "lora_adapters"
-                    )
-                    self.assertEqual(error.supported, ())
-                    self.assertFalse(backend.has_loaded_model())
-
     def test_a_warm_up_runs_a_small_square_on_the_rows_grid(self):
         backend = self.distilled()
         self.assertEqual(backend._warmup_canvas("text_to_image"), (256, 256))
         self.assertEqual(backend._warmup_canvas("image_to_image"), (256, 256))
+
+
+class TestFlux3Adapters(Flux3Case):
+    """mlx-gen's rows decide: adapters reach the Flux3Klein constructor as lora_paths and lora_scales,
+    exactly as for the other families, where the rows take them, and are refused where they take none."""
+
+    def runs(self, adapters):
+        from abstractvision.types import ImageEditRequest, ImageGenerationRequest
+
+        return (
+            ("text_to_image", lambda b: b.generate_image(ImageGenerationRequest(prompt="a kite", lora_adapters=adapters))),
+            (
+                "image_to_image",
+                lambda b: b.edit_image(ImageEditRequest(prompt="a kite", image=SOURCE, lora_adapters=adapters)),
+            ),
+            (
+                "multi_reference",
+                lambda b: b.edit_image(
+                    ImageEditRequest(
+                        prompt="a kite", image=SOURCE, reference_images=[png(32, 32)], lora_adapters=adapters
+                    )
+                ),
+            ),
+        )
+
+    def test_adapters_reach_the_constructor_on_every_route_of_both_checkpoints(self):
+        from abstractvision.types import LoRAAdapterSpec
+
+        second = "/Users/someone/adapters/outpaint.safetensors"
+        adapters = (LoRAAdapterSpec(source=ADAPTER, scale=0.8), LoRAAdapterSpec(source=second))
+        for name, run in self.runs(adapters):
+            for checkpoint, backend in (("distilled", self.distilled()), ("base", self.base())):
+                with self.subTest(task=name, checkpoint=checkpoint):
+                    EVENTS.clear()
+                    run(backend)
+                    (init,) = self.inits()
+                    self.assertEqual(init[1], "Flux3Klein")
+                    self.assertEqual(
+                        set(init[2]), {"model_config", "model_path", "lora_paths", "lora_scales"}
+                    )
+                    self.assertEqual((init[2]["lora_paths"], init[2]["lora_scales"]), ([ADAPTER, second], [0.8, 1.0]))
+                    self.assertEqual(len(self.calls()), 1)
+
+    def test_the_constructor_arguments_match_the_sibling_families(self):
+        from abstractvision.types import LoRAAdapterSpec
+
+        # A target role is a Wan option: it is dropped here as for FLUX.2, Qwen and the others.
+        adapters = (LoRAAdapterSpec(source=ADAPTER, scale=0.5, target_role="transformer"),)
+        backend = self.distilled()
+        expected = backend._mlx_gen_lora_init_kwargs(adapters)
+        expected.pop("lora_target_roles")
+        dict(self.runs(adapters))["text_to_image"](backend)
+        (init,) = self.inits()
+        self.assertEqual({key: init[2][key] for key in expected}, expected)
+        self.assertNotIn("lora_target_roles", init[2])
+
+    def test_a_new_adapter_set_builds_a_new_instance_and_the_same_set_keeps_it(self):
+        from abstractvision.types import ImageGenerationRequest, LoRAAdapterSpec
+
+        backend = self.base()
+        first = (LoRAAdapterSpec(source=ADAPTER, scale=0.8),)
+        backend.generate_image(ImageGenerationRequest(prompt="a kite", lora_adapters=first))
+        backend.generate_image(ImageGenerationRequest(prompt="a kite", lora_adapters=first))
+        backend.generate_image(
+            ImageGenerationRequest(prompt="a kite", lora_adapters=(LoRAAdapterSpec(source=ADAPTER, scale=0.4),))
+        )
+        backend.generate_image(ImageGenerationRequest(prompt="a kite"))
+        self.assertEqual(
+            [(init[2].get("lora_paths"), init[2].get("lora_scales")) for init in self.inits()],
+            [([ADAPTER], [0.8]), ([ADAPTER], [0.4]), (None, None)],
+        )
+
+    def test_configured_adapters_reach_the_constructor(self):
+        from abstractvision.backends.mflux import MFluxBackendConfig, MFluxVisionBackend
+        from abstractvision.types import ImageGenerationRequest
+
+        backend = MFluxVisionBackend(
+            config=MFluxBackendConfig(
+                model=str(self.folder("flux-3-image-klein")), lora_paths=(ADAPTER,), lora_scales=(0.6,)
+            )
+        )
+        backend.generate_image(ImageGenerationRequest(prompt="a kite"))
+        (init,) = self.inits()
+        self.assertEqual((init[2]["lora_paths"], init[2]["lora_scales"]), ([ADAPTER], [0.6]))
+
+    def test_rows_that_take_no_adapters_refuse_them_before_anything_loads(self):
+        from abstractvision.types import LoRAAdapterSpec
+
+        _Engine.supports_lora = False
+        for name, run in self.runs((LoRAAdapterSpec(source=ADAPTER),)):
+            for backend in (self.distilled(), self.base()):
+                with self.subTest(task=name):
+                    error = self.assert_refused(lambda run=run, backend=backend: run(backend), "lora_adapters")
+                    self.assertRegex(str(error), r"^MLX-Gen's flux3\.[a-z-]+ route takes no LoRA adapters for ")
+                    self.assertEqual(error.supported, ())
+                    self.assertFalse(backend.has_loaded_model())
+
+    def test_requests_without_adapters_run_where_the_rows_take_none(self):
+        from abstractvision.types import ImageGenerationRequest
+
+        _Engine.supports_lora = False
+        self.distilled().generate_image(ImageGenerationRequest(prompt="a kite"))
+        (init,) = self.inits()
+        self.assertNotIn("lora_paths", init[2])
 
 
 class TestFlux3Edits(Flux3Case):

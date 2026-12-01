@@ -579,26 +579,30 @@ def _shared_repository_for_diffusers(model_id: str) -> Optional[str]:
     Diffusers, as the catalog spells it; None for any other name.
 
     Every spelling the catalog accepts counts: its key, the repository id in any letter case, an alias.
+    A key that selects a prepared package still names the repository the package was made from; the
+    package's own id names the package.
     """
     from ..model_capabilities import VisionModelCapabilitiesRegistry
     from ..model_downloads import find_model_preset
 
+    requested = str(model_id or "").strip()
     try:
-        preset = find_model_preset(str(model_id or "").strip(), target="mlx", engine="mlx-gen", require_8bit=False)
-        spec = VisionModelCapabilitiesRegistry().get(preset.repo_id)
+        preset = find_model_preset(requested, target="mlx", engine="mlx-gen", require_8bit=False)
+        package = str(preset.repo_id).strip()
+        spelled = requested.lower().replace("_", "-")
+        names_package = spelled in {package.lower(), package.rsplit("/", 1)[-1].lower()}
+        repository = package if names_package else str(preset.upstream_repo_id or package).strip()
+        spec = VisionModelCapabilitiesRegistry().get(repository)
     except (ValueError, AbstractVisionError):
         # Not a catalog name, or a repository the catalog has no entry for.
         return None
-    repo_id = str(preset.repo_id).strip().lower()
-    return next(
-        (
-            str(download.repo_id).strip()
-            for download in spec.downloads
-            if str(download.engine).strip().lower() == "diffusers"
-            and str(download.repo_id).strip().lower() == repo_id
-        ),
-        None,
-    )
+    repo_id = repository.lower()
+    engines = {
+        str(download.engine).strip().lower(): str(download.repo_id).strip()
+        for download in spec.downloads
+        if str(download.repo_id).strip().lower() == repo_id
+    }
+    return engines.get("diffusers") if "mlx-gen" in engines else None
 
 
 def _has_local_mflux_preset(model_id: str) -> bool:
@@ -664,7 +668,7 @@ def _canonical_mflux_model_id(model_id: Optional[str]) -> Optional[str]:
         upstream = str(preset.upstream_repo_id or "").strip().lower().replace("_", "-")
         if repo and requested in {repo, repo_tail}:
             return repo_id
-        # Keep explicit q4/q8, legacy, dated, and exact download-repo selectors
+        # Keep explicit q4/q8/bf16, legacy, dated, and exact download-repo selectors
         # intact so routed backends do not collapse distinct cached variants.
         if requested == str(preset.key).strip().lower().replace("_", "-"):
             return str(preset.key)
@@ -675,7 +679,10 @@ def _canonical_mflux_model_id(model_id: Optional[str]) -> Optional[str]:
             if MFluxVisionBackend._cached_source_snapshot(s) is not None:
                 return s
             return str(preset.key)
-        if any(token in requested for token in ("q8", "8bit", "q4", "4bit", "legacy", "2509", "2511")):
+        if any(
+            token in requested
+            for token in ("q8", "8bit", "q4", "4bit", "bf16", "16bit", "legacy", "2509", "2511")
+        ):
             return s
         if "/" in requested:
             return s

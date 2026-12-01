@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tup
 from ..errors import CapabilityNotSupportedError, GpuOutOfMemoryError, OptionalDependencyMissingError
 from ..lora_adapters import (
     lora_adapter_signature,
+    lora_scales_for_backend,
     recommended_lora_request_overrides,
     resolve_request_lora_adapters,
     resolved_adapter_name,
@@ -53,6 +54,7 @@ from ..types import (
 from .base_backend import VisionBackend, option_is_set, raise_if_cancelled
 from .flux3_defaults import Flux3Defaults
 from .flux3_torch import Flux3References, Flux3TorchPipeline
+from .flux3_torch_lora import Flux3LoraAdapter, Flux3LoraSources
 
 
 logger = logging.getLogger(__name__)
@@ -3019,20 +3021,23 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
 
     def _refuse_what_the_own_pipeline_lacks(self, request: Any, *, task: str) -> None:
         """A pipeline of our own applies an option or refuses it by name, before anything loads: LoRA
-        adapters and the Rapid-AIO transformer swap (written for vendor pipelines), more reference
-        images than it conditions on, and what its catalog entry marks unsupported (a negative
-        prompt; a guidance scale other than 1.0, which is no guidance)."""
+        adapters on another component than the transformer, the Rapid-AIO transformer swap (written
+        for vendor pipelines), more reference images than it conditions on, and what its catalog
+        entry marks unsupported (a negative prompt; a guidance scale other than 1.0, which is no
+        guidance)."""
         pipeline_class = self._own_pipeline_class()
         if pipeline_class is None:
             return
         model = self._cfg.model_id
         extra = request.extra if isinstance(request.extra, dict) else {}
-        if resolve_request_lora_adapters(request.lora_adapters, extra=extra):
-            raise CapabilityNotSupportedError(
-                f"The Diffusers backend runs {model} on its own pipeline, which takes no LoRA adapters.",
-                field="lora_adapters",
-                supported=(),
-            )
+        for adapter in resolve_request_lora_adapters(request.lora_adapters, extra=extra):
+            if adapter.target_role and adapter.target_role != "transformer":
+                raise CapabilityNotSupportedError(
+                    f"{model} takes LoRA adapters on its transformer only, got "
+                    f"target_role={adapter.target_role!r}.",
+                    field="lora_adapters",
+                    supported=("transformer",),
+                )
         if extra.get("rapid_aio_repo") or extra.get("rapid_aio"):
             raise CapabilityNotSupportedError(
                 f"The Diffusers backend runs {model} on its own pipeline, which takes no Rapid-AIO transformer.",
@@ -3070,6 +3075,39 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 field="guidance_scale",
                 supported=(),
             )
+
+    def _own_pipeline_lora_files(
+        self, request: Any
+    ) -> Optional[Tuple[List[Any], List[Flux3LoraAdapter]]]:
+        # For a pipeline of our own, the request's adapter files, found and checked before the
+        # pipeline loads; None for a vendor pipeline.
+        pipeline_class = self._own_pipeline_class()
+        if pipeline_class is None:
+            return None
+        adapters = resolve_request_lora_adapters(request.lora_adapters, extra=request.extra)
+        files = []
+        with _hf_offline_env(not bool(self._cfg.allow_download)):
+            for spec, scale in zip(adapters, lora_scales_for_backend(adapters) or []):
+                path = Flux3LoraSources.resolve(
+                    spec,
+                    local_files_only=not self._may_download(str(spec.source)),
+                    cache_dir=str(self._cfg.cache_dir) if self._cfg.cache_dir else None,
+                )
+                files.append(Flux3LoraAdapter(path=path, scale=scale))
+        pipeline_class.check_adapters(
+            files, snapshot=self._resolve_snapshot_dir() or self._resolve_any_snapshot_dir()
+        )
+        return adapters, files
+
+    @staticmethod
+    def _apply_own_pipeline_loras(
+        pipe: Any, lora_files: Tuple[List[Any], List[Flux3LoraAdapter]]
+    ) -> Tuple[Optional[str], List[Dict[str, Any]]]:
+        # The pipeline remembers which set is merged: the same set again does no work, and a
+        # request without adapters restores the snapshot's weights first.
+        adapters, files = lora_files
+        pipe.apply_adapters(files)
+        return lora_adapter_signature(adapters), serialize_lora_adapters(adapters)
 
     def _check_own_pipeline_edit_size(self, request: ImageEditRequest, width: Any, height: Any) -> None:
         """A pipeline of our own runs an edit at the size asked for when both sides are on its grid,
@@ -3468,6 +3506,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         with self._backend_lock:
             request, memory_mode = self.resolve_memory_request(request, task="text_to_image")
             request = self.normalize_image_generation_request(request)
+            own_lora_files = self._own_pipeline_lora_files(request)
             pipe = self._get_or_load_pipeline("t2i", memory_mode=memory_mode)
             call_params = self._call_params.get("t2i")
             total_steps = int(request.steps) if request.steps is not None else None
@@ -3482,12 +3521,15 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             rapid_repo = self._maybe_apply_rapid_aio_transformer(
                 pipe=pipe, extra=request.extra, torch_dtype=torch_dtype
             )
-            lora_sig, lora_specs = self._apply_loras(
-                kind="t2i",
-                pipe=pipe,
-                request_lora_adapters=request.lora_adapters,
-                extra=request.extra,
-            )
+            if own_lora_files is not None:
+                lora_sig, lora_specs = self._apply_own_pipeline_loras(pipe, own_lora_files)
+            else:
+                lora_sig, lora_specs = self._apply_loras(
+                    kind="t2i",
+                    pipe=pipe,
+                    request_lora_adapters=request.lora_adapters,
+                    extra=request.extra,
+                )
 
             kwargs: Dict[str, Any] = {
                 "prompt": request.prompt,
@@ -3616,6 +3658,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         with self._backend_lock:
             request, memory_mode = self.resolve_memory_request(request, task="image_to_image")
             request = self.normalize_image_edit_request(request)
+            own_lora_files = self._own_pipeline_lora_files(request)
             if request.mask is not None:
                 pipe = self._get_or_load_pipeline("inpaint", memory_mode=memory_mode)
                 call_params = self._call_params.get("inpaint")
@@ -3637,12 +3680,15 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             rapid_repo = self._maybe_apply_rapid_aio_transformer(
                 pipe=pipe, extra=request.extra, torch_dtype=torch_dtype
             )
-            lora_sig, lora_specs = self._apply_loras(
-                kind=kind,
-                pipe=pipe,
-                request_lora_adapters=request.lora_adapters,
-                extra=request.extra,
-            )
+            if own_lora_files is not None:
+                lora_sig, lora_specs = self._apply_own_pipeline_loras(pipe, own_lora_files)
+            else:
+                lora_sig, lora_specs = self._apply_loras(
+                    kind=kind,
+                    pipe=pipe,
+                    request_lora_adapters=request.lora_adapters,
+                    extra=request.extra,
+                )
 
             img = self._pil_from_bytes(request.image)
             own_pipeline = _pipe_is_own(pipe)

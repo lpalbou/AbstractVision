@@ -153,6 +153,7 @@ def _fake_pipeline_class(torch, *, black=False):
             self.moves = []
             self.offloaded_on = None
             self.calls = []
+            self.adapter_calls = []
 
         @staticmethod
         def handles(model_id):
@@ -190,6 +191,11 @@ def _fake_pipeline_class(torch, *, black=False):
 
         def enable_model_cpu_offload(self, device=None):
             self.offloaded_on = device
+
+        def apply_adapters(self, adapters):
+            self.adapter_calls.append([(str(adapter.path), adapter.scale) for adapter in adapters])
+
+        check_adapters = staticmethod(Flux3TorchPipeline.check_adapters)
 
         def __call__(
             self,
@@ -635,15 +641,148 @@ class Flux3DiffusersBackendTests(unittest.TestCase):
         call = backend._pipelines["t2i"].calls[0]
         self.assertEqual((call["guidance_scale"], call["negative_prompt"]), (4.0, "blurry"))
 
-    def test_lora_adapters_and_the_transformer_swap_are_refused(self):
+    def test_adapters_and_their_scales_reach_the_own_pipeline(self):
+        backend, _pipeline_class, _torch = self._backend()
+        folder = Path(self.tmp.name) / "adapters"
+        folder.mkdir()
+        style, relight = (
+            folder / "style.safetensors",
+            folder / "relight" / "pytorch_lora_weights.safetensors",
+        )
+        relight.parent.mkdir()
+        for path in (style, relight):
+            path.write_bytes(b"\0")
+        adapters = (
+            LoRAAdapterSpec(source=str(style), scale=0.75),
+            LoRAAdapterSpec(source=str(relight.parent)),
+        )
+        asset = backend.generate_image(
+            ImageGenerationRequest(prompt="a fox", lora_adapters=adapters)
+        )
+        pipe = backend._pipelines["t2i"]
+        self.assertEqual(pipe.adapter_calls, [[(str(style), 0.75), (str(relight), 1.0)]])
+        self.assertEqual(
+            [spec["source"] for spec in asset.metadata["applied_lora_adapters"]],
+            [str(style), str(relight.parent)],
+        )
+        self.assertTrue(asset.metadata["lora_signature"])
+        # An edit runs on the same object; without adapters it asks for none, which restores.
+        backend.edit_image(
+            ImageEditRequest(
+                prompt="a fox",
+                image=b"source",
+                extra={"loras": [{"source": str(style), "scale": 2}]},
+            )
+        )
+        backend.generate_image(ImageGenerationRequest(prompt="a fox"))
+        self.assertEqual(pipe.adapter_calls[1:], [[(str(style), 2.0)], []])
+
+    def test_an_adapter_for_another_component_is_refused_before_loading(self):
         backend, pipeline_class, _torch = self._backend()
         with self.assertRaises(CapabilityNotSupportedError) as raised:
             backend.generate_image(
                 ImageGenerationRequest(
-                    prompt="a fox", lora_adapters=(LoRAAdapterSpec(source="org/style-lora"),)
+                    prompt="a fox",
+                    lora_adapters=(
+                        LoRAAdapterSpec(source="org/style-lora", target_role="text_encoder"),
+                    ),
                 )
             )
         self.assertEqual(raised.exception.field, "lora_adapters")
+        self.assertEqual(pipeline_class.loads, [])
+
+    def test_an_adapter_file_that_is_missing_is_named_before_the_load(self):
+        backend, pipeline_class, _torch = self._backend()
+        missing = str(Path(self.tmp.name) / "missing.safetensors")
+        with self.assertRaisesRegex(ValueError, "missing.safetensors"):
+            backend.generate_image(
+                ImageGenerationRequest(
+                    prompt="a fox", lora_adapters=(LoRAAdapterSpec(source=missing),)
+                )
+            )
+        self.assertEqual(pipeline_class.loads, [])
+
+    @staticmethod
+    def _adapter_file(path, shapes):
+        # A safetensors file of float32 zeros, written without a tensor library.
+        header, offset = {}, 0
+        for key, shape in shapes.items():
+            size = 4 * shape[0] * shape[1]
+            header[key] = {
+                "dtype": "F32",
+                "shape": list(shape),
+                "data_offsets": [offset, offset + size],
+            }
+            offset += size
+        raw = json.dumps(header).encode("utf-8")
+        path.write_bytes(len(raw).to_bytes(8, "little") + raw + bytes(offset))
+        return path
+
+    def test_an_adapter_the_checkpoint_cannot_take_is_refused_before_the_load(self):
+        layers = json.loads(
+            (
+                Path(hd.__file__).parent.parent / "assets" / "flux3_transformer_layers.json"
+            ).read_text()
+        )["checkpoints"]
+        q = "diffusion_model.single_blocks.0.q_proj"
+        good = {f"{q}.lora_A.weight": (2, 3072), f"{q}.lora_B.weight": (3072, 2)}
+        target_time = "diffusion_model.ref_time_in.in_layer"
+        cases = [
+            (
+                DISTILLED,
+                {**good, "diffusion_model.not_a_layer.lora_A.weight": (2, 3072)},
+                "Unmatched keys",
+            ),
+            (DISTILLED, {**good, f"{q}.lora_B.weight": (3072, 3)}, "does not fit"),
+            (DISTILLED, {f"{q}.lora_A.weight": (2, 3072)}, "incomplete pair"),
+            (
+                BASE,
+                {
+                    **good,
+                    f"{target_time}.lora_A.weight": (2, 256),
+                    f"{target_time}.lora_B.weight": (3072, 2),
+                },
+                "base model does not have",
+            ),
+        ]
+        for model_id, shapes, words in cases:
+            with self.subTest(words=words):
+                backend, pipeline_class, _torch = self._backend(model_id)
+                architecture = next(
+                    record["config"]
+                    for record in layers
+                    if record["config"]["flow_map"] == (model_id != BASE)
+                )
+                _write_files(
+                    self.snapshot,
+                    {
+                        "transformer/config.json": {
+                            "_class_name": "Flux3Transformer2DModel",
+                            **architecture,
+                        }
+                    },
+                )
+                path = self._adapter_file(Path(self.tmp.name) / "style.safetensors", shapes)
+                with self.assertRaisesRegex(CapabilityNotSupportedError, words):
+                    backend.edit_image(
+                        ImageEditRequest(
+                            prompt="a fox",
+                            image=b"source",
+                            lora_adapters=(LoRAAdapterSpec(source=str(path)),),
+                        )
+                    )
+                self.assertEqual(pipeline_class.loads, [])
+        # The same file, read whole by the check, reaches the pipeline when it fits.
+        path = self._adapter_file(Path(self.tmp.name) / "style.safetensors", good)
+        backend.generate_image(
+            ImageGenerationRequest(
+                prompt="a fox", lora_adapters=(LoRAAdapterSpec(source=str(path)),)
+            )
+        )
+        self.assertEqual(backend._pipelines["t2i"].adapter_calls, [[(str(path), 1.0)]])
+
+    def test_the_transformer_swap_is_refused(self):
+        backend, pipeline_class, _torch = self._backend()
         with self.assertRaises(CapabilityNotSupportedError) as raised:
             backend.edit_image(
                 ImageEditRequest(prompt="a fox", image=b"source", extra={"rapid_aio": True})

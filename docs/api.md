@@ -623,7 +623,13 @@ edit = torch_vm.edit_image(
   `extra={"width": ..., "height": ...}` the result has the size of `image` when it is the only one, and the first
   image's canvas otherwise. A size given there has sides that are multiples of 16, or is the size of `image` when it
   is the only one (up to 4 megapixels and 4096 pixels a side); both engines refuse any other size with the off-grid
-  side as `field`. A mask, `image_strength`, outpaint, reframe and LoRA adapters are refused by name.
+  side as `field`. A mask, `image_strength`, outpaint and reframe are refused by name.
+- Both methods take `lora_adapters=[LoRAAdapterSpec(source=..., scale=...)]` on both engines: plain LoRA files in
+  Diffusers / PEFT or Black Forest Labs / ai-toolkit / ComfyUI key layouts, stacked in order, each with its own
+  scale. A file that is not a plain LoRA for this transformer (a few-step adapter with its own output heads, a
+  distillation extract, LoKr or DoRA, the flat kohya layout, among others) raises
+  `CapabilityNotSupportedError(field="lora_adapters")` with the reason. The layouts, how `scale` and alpha combine,
+  and the cost of changing adapters: [Getting started](getting-started.md#lora-adapters).
 - MLX-Gen takes load-time `quantize` and `memory_mode="low"`; the Diffusers pipeline lists `"default"` and `"low"`
   on CUDA (model CPU offload, one network on the GPU at a time): a request for `"lowest"` is refused before anything
   loads, and a process-wide `"lowest"` runs as `"low"`.
@@ -943,6 +949,10 @@ Wan TI2V-5B uses one role, `transformer`. Wan A14B routes require explicit
 `high_noise_transformer` / `low_noise_transformer` assignment. Provider catalogs
 surface exact-route LoRA truth through `supports_lora`, `lora_status`,
 `lora_target_roles`, and `lora_validation_profile`.
+
+FLUX.3 Image Klein takes the same contract on MLX-Gen and on the Diffusers
+backend, whose own pipeline merges the adapters into the transformer weights
+(see [FLUX.3 Image Klein](#flux3-image-klein)).
 
 ## Passing advanced backend parameters (`extra`)
 

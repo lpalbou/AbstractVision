@@ -32,8 +32,8 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 ### Current inventory
 
 - Planned: 6 items
-- Proposed: 19 items
-- Completed: 26 items
+- Proposed: 22 items
+- Completed: 27 items
 - Deprecated: 2 items
 
 ### Current planned items
@@ -66,10 +66,13 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 - `docs/backlog/proposed/048_playground_mlx_gen_prefix.md`
 - `docs/backlog/proposed/049_flux3_torch_route_on_its_declared_minimum_versions.md`
 - `docs/backlog/proposed/050_package_agent_skill.md`
+- `docs/backlog/proposed/052_vendor_diffusers_lora_deltas_survive_a_change_of_set.md`
+- `docs/backlog/proposed/053_capability_asset_override_variables_are_never_read.md`
+- `docs/backlog/proposed/054_flux3_torch_scale_change_without_a_snapshot_read.md`
 
 ### Latest completed item
 
-- `docs/backlog/completed/032_flux3_image_klein_on_mlx_gen_and_torch_with_enhance_prompt.md`
+- `docs/backlog/completed/051_flux3_lora_adapters_and_exact_package_ids.md`
 
 ---
 

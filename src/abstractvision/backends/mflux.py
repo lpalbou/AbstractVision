@@ -2688,6 +2688,10 @@ def _resolve_snapshot_in_cache_root(repo_id: str, root: Path) -> Optional[Path]:
     return None
 
 
+# A selector that names a precision names exactly that package: never a cached sibling of another width.
+_EXACT_VARIANT_TOKENS = ("q8", "8bit", "q4", "4bit", "bf16", "16bit")
+
+
 def _preset_variant_model_id(preset: Any) -> str:
     """Return the exact prepared model repo id for runnable MLX-Gen variants."""
 
@@ -2702,7 +2706,7 @@ def _selection_requires_exact_preset(configured_model: Any, preset: Any) -> bool
         return False
     if requested == _norm(getattr(preset, "repo_id", None)):
         return True
-    if any(token in requested for token in ("q8", "8bit", "q4", "4bit", "legacy")):
+    if any(token in requested for token in (*_EXACT_VARIANT_TOKENS, "legacy")):
         return True
     if int(getattr(preset, "source_priority", 100) or 100) > 30 and requested != _norm(
         getattr(preset, "key", None)
@@ -2743,9 +2747,9 @@ def _ambiguous_mlx_gen_selector_choices(selector: Any) -> Tuple[str, ...]:
                     continue
                 if requested_n == _norm(getattr(preset, "repo_id", None)):
                     return ()
-        if any(token in _norm(requested) for token in ("q8", "8bit", "q4", "4bit")):
+        if any(token in _norm(requested) for token in _EXACT_VARIANT_TOKENS):
             return ()
-    if any(token in _norm(requested) for token in ("q8", "8bit", "q4", "4bit")):
+    if any(token in _norm(requested) for token in _EXACT_VARIANT_TOKENS):
         return ()
     choices: List[str] = []
     for preset in model_presets(

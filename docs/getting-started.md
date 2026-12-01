@@ -913,11 +913,54 @@ of pale houses with grey slate roofs lines the harbour under a pale grey sky.
   [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)). The CLI and
   the backends encode exactly the text they are given.
 
+### LoRA adapters
+
+Both engines apply plain LoRA adapters to the FLUX.3 transformer, on the distilled and the base model, for
+text-to-image and for edits. They take the shared adapter options: repeated `--lora` (a local `.safetensors` file, a
+Hugging Face repository id, or `repo:file.safetensors`) with `--lora-scale` in the same order, or
+`lora_adapters=[LoRAAdapterSpec(...)]` in Python. Several adapters stack, each with its own scale.
+
+```bash
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider diffusers --model black-forest-labs/flux-3-image-klein --image ./photo.png --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --lora ./adapters/ink-outline.safetensors --lora-scale 0.5 "$(cat edit_caption.txt)" --open
+```
+
+- **Key layouts.** Two layouts are read: Diffusers / PEFT names, such as
+  `transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`, and Black Forest Labs / ai-toolkit / ComfyUI names, such
+  as `diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or `lora_down.weight` / `lora_up.weight`
+  with an optional per-layer `.alpha`. At most one wrapper prefix (`base_model.model.model.`, `base_model.model.`,
+  `lora_unet.`, `lora_transformer.`) and then one component prefix (`transformer.`, `diffusion_model.`) are removed.
+  Every key must match one layer of the transformer, with a down and an up matrix of the layer's shape, in F16, BF16
+  or F32.
+- **Scale and alpha.** Each layer's weight changes by `scale * (alpha / rank) * up @ down`, where `scale` is the
+  request's (`--lora-scale`, 1.0 by default) and `rank` is the rank of the layer's matrices. A file with per-layer
+  `.alpha` tensors takes each layer's alpha from its own tensor (a layer without one uses a factor of 1) and reads
+  nothing else. A file without them takes `lora_alpha` from the PEFT configuration Diffusers saves in its metadata
+  (`lora_adapter_metadata`), with one rank for every layer; without `lora_alpha` the factor is 1.
+- **Refused files.** A file the model cannot take as a plain LoRA is refused with
+  `CapabilityNotSupportedError(field="lora_adapters")` and a message that names the file and the reason: a few-step
+  adapter that brings its own output heads and schedule; a distillation extract (use the distilled model
+  `flux3-image-klein` instead); LoKr and DoRA adapters; the flat kohya layout (`lora_unet_*` names: re-export with
+  dotted names); an adapter for the target-timestep embedder on the base model, which has none (run it on
+  `flux3-image-klein`); a PEFT configuration that sets `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`;
+  keys that match no layer, an incomplete pair, a shape that does not fit, and F64 tensors. A refused file changes no
+  weight.
+- **On MLX-Gen**, the adapters go to the engine with the model, which checks them when it loads; a different adapter
+  set, or a different scale, loads the model again.
+- **On the Diffusers backend**, AbstractVision merges the adapters into the transformer weights with its own code
+  (PEFT is not used) and reads `.safetensors` files only. When the snapshot is on disk, every file is checked before
+  the pipeline loads; otherwise it is checked before any weight changes. An adapter given by repository id is read
+  from the Hugging Face cache unless downloads are allowed (`ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1`). A
+  `--lora-target-role` other than `transformer` is refused. The same adapter set again does no work. A different
+  set, a different scale, or a request without adapters first puts back the original weights of every layer the
+  previous set changed, read again from the snapshot's transformer files, so the cost of a change grows with the
+  number of layers the adapters touch.
+
 ### What FLUX.3 does not take
 
 Each of these is refused by name before any weights load, on both engines: a guidance scale other than 1.0 or a
-negative prompt on the distilled model, more than 10 images, LoRA adapters, a mask, `image_strength` (`--strength`),
-outpaint and reframe. MLX-Gen also refuses, before anything loads, a width or height that is not a multiple of 16
+negative prompt on the distilled model, more than 10 images, a mask, `image_strength` (`--strength`), outpaint and
+reframe. MLX-Gen also refuses, before anything loads, a width or height that is not a multiple of 16
 (except an edit of one image at that image's own size), a guidance scale below 1.0 on the base model, and
 `extra["scheduler"]`. The Diffusers backend rounds a text-to-image size up to a multiple of 16, refuses an edit size
 off the grid that is not the source's own, and refuses a base-model guidance below 1.0 when the run starts. On the
