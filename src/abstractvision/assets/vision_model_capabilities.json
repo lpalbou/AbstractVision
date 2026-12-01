@@ -1442,8 +1442,39 @@
       "provider": "huggingface",
       "license": "flux-kommunity-license",
       "license_name": "FLUX Kommunity License v1.0",
-      "notes": "FLUX.3 Image Klein (distilled). FLUX Kommunity License v1.0, gated on Hugging Face: accept the licence on the repository page while logged in. Non-commercial use only, except that a user or organisation under US$5M gross annual revenue (affiliates included) may use the outputs commercially; it must then filter content or review outputs before release, and disclose that they were made with AI where the law requires it (licence sections 1.e, 2.a, 2.b, 2.e). Text-to-image and reference-image editing (up to 10 images). 16 steps; no classifier-free guidance (guidance_scale is not supported) and no negative prompt. Expects a full scene caption: describe the subjects, setting, lighting and composition rather than a few keywords.",
+      "notes": "FLUX.3 Image Klein (distilled). FLUX Kommunity License v1.0, gated on Hugging Face: accept the licence on the repository page while logged in. Non-commercial use only, except that a user or organisation under US$5M gross annual revenue (affiliates included) may use the outputs commercially; it must then filter content or review outputs before release, and disclose that they were made with AI where the law requires it (licence sections 1.e, 2.a, 2.b, 2.e). Text-to-image and reference-image editing (up to 10 images). 16 steps; no classifier-free guidance (guidance_scale is not supported) and no negative prompt. Expects a full scene caption: describe the subjects, setting, lighting and composition rather than a few keywords. On Apple Silicon, MLX-Gen runs the AbstractFramework packages: `abstractvision download flux3-image-klein` fetches the recommended AbstractFramework/flux-3-image-klein-8bit; name AbstractFramework/flux-3-image-klein-4bit (a mixed-width package: 6-bit transformer, 4-bit text encoder) or AbstractFramework/flux-3-image-klein-bf16 to fetch another. The packages are gated under the same licence: accept it on each package page while logged in.",
       "downloads": [
+        {
+          "key": "flux3-image-klein",
+          "engine": "mlx-gen",
+          "target": "mlx",
+          "bits": 8,
+          "repo_id": "AbstractFramework/flux-3-image-klein-8bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "AbstractFramework MLX-Gen 8-bit package: 8-bit transformer and text encoder, bfloat16 autoencoder. Recommended. Gated on Hugging Face: accept the FLUX Kommunity License on the package page while logged in.",
+          "recommended": true,
+          "gated": true
+        },
+        {
+          "key": "flux3-image-klein",
+          "engine": "mlx-gen",
+          "target": "mlx",
+          "bits": 16,
+          "repo_id": "AbstractFramework/flux-3-image-klein-bf16",
+          "source": "abstractframework-mlx-gen",
+          "notes": "AbstractFramework MLX-Gen 16-bit package: bfloat16 throughout (the released transformer and text encoder, the autoencoder converted from float32). Gated on Hugging Face: accept the FLUX Kommunity License on the package page while logged in.",
+          "gated": true
+        },
+        {
+          "key": "flux3-image-klein",
+          "engine": "mlx-gen",
+          "target": "mlx",
+          "bits": 4,
+          "repo_id": "AbstractFramework/flux-3-image-klein-4bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "AbstractFramework MLX-Gen mixed package, not a uniform 4-bit one: 6-bit transformer, 4-bit text encoder, bfloat16 autoencoder. Gated on Hugging Face: accept the FLUX Kommunity License on the package page while logged in.",
+          "gated": true
+        },
         {
           "key": "flux3-image-klein",
           "engine": "mlx-gen",

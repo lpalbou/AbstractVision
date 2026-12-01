@@ -52,7 +52,7 @@ Built-in backends live in [`../src/abstractvision/backends/`](../src/abstractvis
 - `OpenAICompatibleVisionBackend` (HTTP)
 - `HuggingFaceDiffusersVisionBackend` (local Diffusers images, FLUX.3 Image Klein on a pipeline of AbstractVision's own; local Diffusers `text_to_video` groundwork is currently quarantined)
 - `StableDiffusionCppVisionBackend` (local stable-diffusion.cpp / GGUF)
-- `MLXGenVisionBackend` / compatibility alias `MFluxVisionBackend` (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, official FIBO and FLUX.3 Image Klein snapshots, shared LoRA adapters, and Wan video)
+- `MLXGenVisionBackend` / compatibility alias `MFluxVisionBackend` (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, the FLUX.3 Image Klein packages, official FIBO and FLUX.3 Image Klein snapshots, shared LoRA adapters, and Wan video)
 
 Backend config classes are re-exported from `abstractvision.backends` via lazy imports (see [`../src/abstractvision/backends/__init__.py`](../src/abstractvision/backends/__init__.py)).
 
@@ -577,8 +577,11 @@ Combined with `image_strength` it raises `ValueError`.
 `black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) and
 `black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5, negative prompt) run on two engines from the
 same repository: MLX-Gen on Apple Silicon (`mlx-gen>=0.41.0`) and, elsewhere, the Diffusers backend on a pipeline
-of AbstractVision's own (`diffusers>=0.42.0`, `transformers>=4.57.0`). Both repositories are gated (FLUX Kommunity
-License v1.0). Setup, measurements and caption guidance: [Getting started](getting-started.md#41-flux3-image-klein);
+of AbstractVision's own (`diffusers>=0.42.0`, `transformers>=4.57.0`). On MLX-Gen the distilled model also runs from
+the AbstractFramework packages `AbstractFramework/flux-3-image-klein-8bit` (recommended; what
+`abstractvision download flux3-image-klein` fetches), `-4bit` (a mixed-width package: 6-bit transformer, 4-bit text
+encoder) and `-bf16`; a package is named by its id and loads as stored, without `quantize`. The repositories and the
+packages are gated (FLUX Kommunity License v1.0). Setup, measurements and caption guidance: [Getting started](getting-started.md#41-flux3-image-klein);
 engine details: [Backends](reference/backends.md#flux3-image-klein-a-pipeline-of-abstractvisions-own).
 
 ```python
@@ -594,11 +597,11 @@ from abstractvision.backends import (
 
 caption = Path("caption.txt").read_text()  # a full scene caption, not a few keywords
 
-# Apple Silicon: MLX-Gen, quantized to 8 bits at load.
+# Apple Silicon: MLX-Gen, from the 8-bit package.
 mlx = VisionManager(
-    backend=MLXGenVisionBackend(config=MLXGenBackendConfig(model="black-forest-labs/flux-3-image-klein"))
+    backend=MLXGenVisionBackend(config=MLXGenBackendConfig(model="AbstractFramework/flux-3-image-klein-8bit"))
 )
-image = mlx.generate_image(caption, seed=7, quantize=8)
+image = mlx.generate_image(caption, seed=7)
 
 # Other hosts: the Diffusers backend runs the FLUX.3 pipeline (bfloat16 on an accelerator).
 torch_vm = VisionManager(

@@ -203,7 +203,10 @@ Both checkpoints, `black-forest-labs/flux-3-image-klein` (distilled, 16 steps, n
 Kommunity License v1.0: accept it on the model page first. One download of the official repository (about 20 GB)
 serves both engines.
 
-- On Apple Silicon, MLX-Gen runs it (`mlx-gen>=0.41.0`). MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole
+- On Apple Silicon, MLX-Gen runs it (`mlx-gen>=0.41.0`), the distilled model also from gated AbstractFramework
+  packages: `abstractvision download flux3-image-klein` fetches `AbstractFramework/flux-3-image-klein-8bit`, and
+  `--bits 4` or `--bits 16` fetch `AbstractFramework/flux-3-image-klein-4bit` (a mixed-width package: 6-bit
+  transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`. Run a package by its id. MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole
   process at 1024 x 1024 and 16 steps: 63 s and 30.7 GB peak in bfloat16, 62 s and 23.3 GB with 8-bit quantization at
   load, 75 s and 8.9 GB with 8-bit and its low-RAM mode (AbstractVision's `memory_mode="low"`).
 - On other hosts, the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs

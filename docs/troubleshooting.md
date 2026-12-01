@@ -100,29 +100,62 @@ abstractvision download qwen-image-edit-2511 --provider diffusers
 
 ### Symptom
 
-- `abstractvision download black-forest-labs/flux-3-image-klein` (or `-base`) stops with a message naming the
-  repository page and the FLUX Kommunity License v1.0, or an HTTP 401 or 403.
+- `abstractvision download flux3-image-klein`, `abstractvision download AbstractFramework/flux-3-image-klein-8bit`
+  (or `-4bit`, `-bf16`) or `abstractvision download black-forest-labs/flux-3-image-klein` (or `-base`) stops with a
+  message naming the repository page and the FLUX Kommunity License v1.0, or an HTTP 401 or 403.
 
 ### Likely cause
 
-Both FLUX.3 Image Klein repositories are gated: the Hub serves their files only to a logged-in account that has
-accepted the FLUX Kommunity License v1.0 on the model page.
+Both FLUX.3 Image Klein repositories and the three AbstractFramework packages of the distilled model are gated: the
+Hub serves their files only to a logged-in account that has accepted the FLUX Kommunity License v1.0 on that
+repository's page. Accepting it on one page does not open the others. On Apple silicon,
+`abstractvision download flux3-image-klein` and `abstractvision download black-forest-labs/flux-3-image-klein` fetch
+the package `AbstractFramework/flux-3-image-klein-8bit`, so its page is the one to accept.
 
 ### Fix
 
-- Open <https://huggingface.co/black-forest-labs/flux-3-image-klein> (or `-base`) while logged in and accept the
-  licence. Read its terms first: non-commercial use, with commercial use of the outputs allowed to a user or
-  organisation under US$5M of gross annual revenue that filters content or reviews outputs before release and
-  discloses AI generation where the law requires it (`abstractvision show-model` prints the catalog's summary).
+- Open the page the message names while logged in and accept the licence:
+  <https://huggingface.co/AbstractFramework/flux-3-image-klein-8bit> (or `-4bit`, `-bf16`) for a package,
+  <https://huggingface.co/black-forest-labs/flux-3-image-klein> (or `-base`) for an official repository. Read its
+  terms first: non-commercial use, with commercial use of the outputs allowed to a user or organisation under US$5M
+  of gross annual revenue that filters content or reviews outputs before release and discloses AI generation where
+  the law requires it (`abstractvision show-model` prints the catalog's summary).
 - Authenticate the download: set `HF_TOKEN`, or pass `--token`.
-- Run the same `abstractvision download ... --provider mlx-gen` (or `--provider diffusers`) again; it fetches only
-  what is missing.
+- Run the same `abstractvision download ...` again; it fetches only what is missing.
 
 ### Verify
 
-- `abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen --dry-run` prints the plan
-  without an access error.
+- `abstractvision download flux3-image-klein --dry-run` (or the command that failed, with `--dry-run`) prints the
+  plan without an access error.
 - `abstractvision show-model black-forest-labs/flux-3-image-klein` shows the download as `cached`.
+
+## MLX-Gen says `flux3-image-klein` is ambiguous
+
+### Symptom
+
+- A generation on MLX-Gen with `--model flux3-image-klein` (or `model="flux3-image-klein"`) raises
+  `OptionalDependencyMissingError`: `MLX-Gen model selector 'flux3-image-klein' is ambiguous because it maps to
+  multiple prepared AbstractFramework q4/q8 repos. Use an exact model id: ...`.
+
+### Likely cause
+
+On MLX-Gen the key names the AbstractFramework packages of the distilled model, and a generation does not choose
+among them. The same holds for the keys of other families with several packages, such as `minimax-h3`.
+
+### Fix
+
+- Name the package: `AbstractFramework/flux-3-image-klein-8bit` (recommended), `AbstractFramework/flux-3-image-klein-4bit`
+  (a mixed-width package: 6-bit transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`, or
+  their short forms `flux-3-image-klein-8bit`, `-4bit`, `-bf16`.
+- To run the official repository on MLX-Gen, name it: `black-forest-labs/flux-3-image-klein`.
+
+### Verify
+
+- A short run completes:
+
+```bash
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --steps 2 --seed 7 "a red kite over a dune"
+```
 
 ## FLUX.3 on the Diffusers backend: diffusers or transformers too old
 

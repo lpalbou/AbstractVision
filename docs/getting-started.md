@@ -286,7 +286,7 @@ macOS Metal (Apple Silicon) quick picks:
 
 - If you want **local quantized FLUX.2** on Metal: start with `AbstractFramework/flux.2-klein-4b-4bit`, then use `AbstractFramework/flux.2-klein-4b-8bit` when quality is more important than memory.
 - If you want a fast local FLUX.2 for iteration: `AbstractFramework/flux.2-klein-4b-4bit` through MLX-Gen is usually the most practical Apple Silicon starting point.
-- If you want **FLUX.3 Image Klein**: `black-forest-labs/flux-3-image-klein` through MLX-Gen with `--quantize 8` (gated; see section **4.1) FLUX.3 Image Klein**).
+- If you want **FLUX.3 Image Klein**: `AbstractFramework/flux-3-image-klein-8bit` through MLX-Gen, which `abstractvision download flux3-image-klein` fetches (gated; see section **4.1) FLUX.3 Image Klein**).
 - If you want strong prompt following + text rendering: use exact MLX-Gen ids such as `AbstractFramework/qwen-image-2512-4bit` or `AbstractFramework/ernie-image-turbo-4bit`, select the matching `-8bit` repo when quality is more important than memory, or use `Qwen/Qwen-Image-2512` / `baidu/ERNIE-Image-Turbo` through Diffusers on `mps` when you want the full Diffusers path.
 
 Recommended default (local, cross-platform) — Stable Diffusion 1.5:
@@ -446,8 +446,8 @@ abstractvision download briaai/FIBO --provider mlx-gen
 abstractvision download briaai/Fibo-lite --provider mlx-gen
 abstractvision download briaai/Fibo-Edit --provider mlx-gen
 abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen
-# FLUX.3 Image Klein: gated, accept the FLUX Kommunity License v1.0 on the model page first.
-abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
+# FLUX.3 Image Klein: gated, accept the FLUX Kommunity License v1.0 on the package page first.
+abstractvision download AbstractFramework/flux-3-image-klein-8bit --provider mlx-gen
 abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen
 abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen
 abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen
@@ -465,8 +465,10 @@ Bonsai is different: `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
 and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit) are pre-packed MLX
 checkpoints consumed directly by MLX-Gen. Use the exact repo id, keep guidance
 at 1.0, and do not use them for image-to-image.
-FLUX.3 Image Klein runs from the official 16-bit repositories, quantized at load
-with `--quantize 8` when memory matters; see section **4.1) FLUX.3 Image Klein**.
+FLUX.3 Image Klein runs from the AbstractFramework packages of the distilled model
+(`-8bit` recommended, `-4bit` a mixed-width package, `-bf16`) or from the official
+16-bit repositories, quantized at load with `--quantize 8`; see section
+**4.1) FLUX.3 Image Klein**.
 SeedVR2 uses the official `ByteDance-Seed/SeedVR2-3B` and
 `ByteDance-Seed/SeedVR2-7B` bases plus canonical prepared packages:
 `AbstractFramework/seedvr2-3b-8bit` is the default upscaler,
@@ -787,40 +789,66 @@ catalog's summary with the licence sections it cites. The text encoder is Apache
 
 ### Download
 
-Each model has an MLX-Gen row and a Diffusers row on the same official repository, so one download serves both
-engines (about 20 GB per checkpoint: transformer 11.1 GB, text encoder 8.9 GB, autoencoder 0.34 GB):
+On Apple silicon, MLX-Gen runs the distilled model from AbstractFramework packages made from the official repository.
+They are gated under the same licence: accept it on each package page while logged in.
+
+| Package | Weights |
+|---|---|
+| `AbstractFramework/flux-3-image-klein-8bit` (recommended) | 8-bit transformer and text encoder, bfloat16 autoencoder |
+| `AbstractFramework/flux-3-image-klein-4bit` | a mixed-width package, not a uniform 4-bit one: 6-bit transformer, 4-bit text encoder, bfloat16 autoencoder |
+| `AbstractFramework/flux-3-image-klein-bf16` | bfloat16 throughout |
+
+On Apple silicon, `abstractvision download flux3-image-klein` (or the repository id
+`black-forest-labs/flux-3-image-klein`) fetches the 8-bit package. `--bits 4` and `--bits 16` fetch the other two,
+as does the package id:
 
 ```bash
 abstractvision show-model black-forest-labs/flux-3-image-klein
-abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen --dry-run
-abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
+abstractvision download flux3-image-klein --dry-run
+abstractvision download flux3-image-klein
+abstractvision download flux3-image-klein --bits 4
+abstractvision download AbstractFramework/flux-3-image-klein-bf16
 ```
 
-Use `--provider diffusers` on a host without MLX-Gen. Either fetches the transformer, autoencoder and text-encoder
-folders; the single-file weights at the repository root, the quantized copies under `variants/` and the prompt
-upsampler repository are not downloaded.
+The official repositories are the source the Diffusers backend runs, and MLX-Gen reads them too. Each has an MLX-Gen
+row and a Diffusers row on the same repository, so one download serves both engines (about 20 GB per checkpoint:
+transformer 11.1 GB, text encoder 8.9 GB, autoencoder 0.34 GB). The base model has no packages: it runs from its
+official repository on both engines.
+
+```bash
+abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
+abstractvision download black-forest-labs/flux-3-image-klein-base --provider mlx-gen
+abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers
+```
+
+`--provider diffusers` fetches the source for the Diffusers backend. Either provider fetches the transformer,
+autoencoder and text-encoder folders; the single-file weights at the repository root, the quantized copies under
+`variants/` and the prompt upsampler repository are not downloaded.
 
 ### Apple silicon (MLX-Gen)
 
-MLX-Gen runs FLUX.3 from `mlx-gen>=0.41.0` (installed by `abstractvision[mlx-gen]` and `abstractvision[apple]`). Write
+MLX-Gen runs FLUX.3 from `mlx-gen>=0.41.0` (installed by `abstractvision[mlx-gen]` and `abstractvision[apple]`). Name
+a package by its id: on MLX-Gen the key `flux3-image-klein` names several packages and is refused as ambiguous. Write
 the caption to a file and pass it as the prompt:
 
 ```bash
-abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --memory-mode low --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-4bit --seed 7 "$(cat caption.txt)" --open
 abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --seed 7 "$(cat caption.txt)" --open
-abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --memory-mode low --seed 7 "$(cat caption.txt)" --open
 abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein-base --quantize 8 --steps 30 --guidance-scale 4 --negative-prompt "blurry, low contrast, washed out colors" --width 512 --height 512 --seed 7 "$(cat caption.txt)" --open
 ```
 
 Edits take the source image and up to 9 reference images (`--reference-image`, repeated):
 
 ```bash
-abstractvision i2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --image ./photo.png "$(cat edit_caption.txt)" --open
-abstractvision i2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --image ./first.png --reference-image ./second.png "$(cat combine_caption.txt)" --open
+abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --image ./photo.png "$(cat edit_caption.txt)" --open
+abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --image ./first.png --reference-image ./second.png "$(cat combine_caption.txt)" --open
 ```
 
-- `--quantize 8` quantizes the official 16-bit weights at load; `get_capabilities().quantize_bits` lists the widths
-  the engine accepts. 8-bit stays close to bfloat16; 4-bit changes visible detail (see the measurements below).
+- A package loads its weights as stored and refuses `--quantize`. On the official repository, `--quantize 8`
+  quantizes the 16-bit weights at load; `get_capabilities().quantize_bits` lists the widths the engine accepts.
+  8-bit stays close to bfloat16; a uniform 4-bit quantization changes visible detail (see the measurements below).
 - `--memory-mode low` runs MLX-Gen's low-RAM mode: the text encoder is released before the denoising loop and the
   transformer before decoding. MLX-Gen measured the same pixels with and without it.
 - An edit with one image keeps it whole (downscaled only above 4 megapixels or 4096 pixels a side), padded to the
@@ -921,7 +949,7 @@ Hugging Face repository id, or `repo:file.safetensors`) with `--lora-scale` in t
 `lora_adapters=[LoRAAdapterSpec(...)]` in Python. Several adapters stack, each with its own scale.
 
 ```bash
-abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
 abstractvision i2i --provider diffusers --model black-forest-labs/flux-3-image-klein --image ./photo.png --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --lora ./adapters/ink-outline.safetensors --lora-scale 0.5 "$(cat edit_caption.txt)" --open
 ```
 

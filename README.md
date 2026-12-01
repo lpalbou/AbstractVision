@@ -41,7 +41,7 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; a model id that names a precision (such as `minimax-h3-bf16`) runs exactly that package; the MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
+- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon (the distilled model from the gated `AbstractFramework/flux-3-image-klein-8bit`, `-4bit` and `-bf16` packages) and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; a model id that names a precision (such as `minimax-h3-bf16`) runs exactly that package; the MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
 - Local MLX-Gen supports `text_to_image` for curated FLUX.2, FLUX.3 Image Klein, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
@@ -261,9 +261,10 @@ needed for official/source weights. MLX-Gen `0.40.4+` runs the two official
 Bonsai checkpoints, `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
 and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit): pre-packed
 checkpoints, not q4/q8 prepared folders; use the exact repo id and keep guidance
-at 1.0. MLX-Gen `0.41.0+` runs FLUX.3 Image Klein from the official 16-bit
-repositories (see [FLUX.3 Image Klein](#flux3-image-klein)); pass `--quantize 8`
-to quantize it at load. `image_to_image` is implemented for FLUX.2
+at 1.0. MLX-Gen `0.41.0+` runs FLUX.3 Image Klein from the gated AbstractFramework
+packages of the distilled model (`AbstractFramework/flux-3-image-klein-8bit`,
+`-4bit`, `-bf16`) or from the official 16-bit repositories (see
+[FLUX.3 Image Klein](#flux3-image-klein)). `image_to_image` is implemented for FLUX.2
 klein/base, FLUX.3 Image Klein, base Qwen Image and Z-Image (latent, at strength 0.4 unless set;
 Z-Image Turbo also takes a mask), Qwen Image Edit, ERNIE Image Turbo, FIBO, and
 FIBO Edit models; Python
@@ -308,15 +309,31 @@ prints the full summary.
 
 On Apple silicon MLX-Gen runs it (`mlx-gen>=0.41.0`); on other hosts the
 Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which
-needs `diffusers>=0.42.0` and `transformers>=4.57.0`. One download of the
-official repository (about 20 GB) serves both engines.
+needs `diffusers>=0.42.0` and `transformers>=4.57.0`.
+
+On Apple silicon, MLX-Gen runs the distilled model from AbstractFramework
+packages, gated under the same licence (accept it on each package page):
+
+| Package | Weights |
+|---|---|
+| `AbstractFramework/flux-3-image-klein-8bit` (recommended) | 8-bit transformer and text encoder, bfloat16 autoencoder |
+| `AbstractFramework/flux-3-image-klein-4bit` | a mixed-width package, not a uniform 4-bit one: 6-bit transformer, 4-bit text encoder, bfloat16 autoencoder |
+| `AbstractFramework/flux-3-image-klein-bf16` | bfloat16 throughout |
+
+`abstractvision download flux3-image-klein` fetches the 8-bit package on Apple
+silicon; add `--bits 4` or `--bits 16`, or name the package id, to fetch
+another. Run a package by its id: on MLX-Gen the key `flux3-image-klein` names
+several packages and is refused as ambiguous. The official repository
+(about 20 GB) is the source the Diffusers backend runs; MLX-Gen reads it too
+(`download black-forest-labs/flux-3-image-klein --provider mlx-gen`), and runs
+the base model from its official repository.
 
 ```bash
 abstractvision show-model black-forest-labs/flux-3-image-klein
-abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
-abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
-abstractvision i2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --image ./photo.png --reference-image ./style.png "$(cat edit_caption.txt)" --open
-# Other hosts: the Diffusers backend
+abstractvision download flux3-image-klein
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --image ./photo.png --reference-image ./style.png "$(cat edit_caption.txt)" --open
+# Other hosts: the Diffusers backend, from the official repository
 abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers
 abstractvision t2i --provider diffusers --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
 ```
@@ -341,7 +358,7 @@ ComfyUI key layouts; few-step adapters with their own output heads,
 distillation extracts, LoKr and DoRA are refused with the reason:
 
 ```bash
-abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
 ```
 
 The full guide, with adapters and measured times and memory:

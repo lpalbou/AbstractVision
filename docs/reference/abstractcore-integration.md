@@ -365,6 +365,10 @@ engines on the same repository (see [Backends](backends.md)). A per-call `model`
   catalog spells it (`black-forest-labs/flux-3-image-klein`). The same rule applies to every repository the catalog
   lists for both engines (also `Wan-AI/Wan2.2-TI2V-5B-Diffusers`); a repository only MLX-Gen serves (an
   `AbstractFramework/...` package) binds to MLX-Gen.
+- The distilled model's AbstractFramework packages (`AbstractFramework/flux-3-image-klein-8bit`, the recommended
+  one; `-4bit`, a mixed-width package; `-bf16`) bind to MLX-Gen. With the runtime installed and one of them cached,
+  the key `flux3-image-klein` binds to MLX-Gen too, where it names several packages and is refused as ambiguous:
+  pass the package id.
 
 AbstractCore's HTTP server routes a bare Hugging Face id to the Diffusers backend; on a Mac, send
 `mlx-gen/black-forest-labs/flux-3-image-klein` there to run MLX-Gen.

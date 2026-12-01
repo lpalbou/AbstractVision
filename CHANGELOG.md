@@ -3,9 +3,10 @@
 ## 0.3.40 - 2026-11-30
 
 This release adds Black Forest Labs' FLUX.3 Image Klein, distilled and base, for text-to-image and for edits with up
-to 10 images: on Apple silicon through MLX-Gen, and on other hosts through a PyTorch pipeline of AbstractVision's own
-in the Diffusers backend, with plain LoRA adapters on both. Through the AbstractCore plugin,
-`t2i(..., enhance_prompt=True)` has the host's language model write the full scene caption FLUX.3 expects. The
+to 10 images: on Apple silicon through MLX-Gen (the distilled model also from three AbstractFramework packages), and
+on other hosts through a PyTorch pipeline of AbstractVision's own in the Diffusers backend, with plain LoRA adapters
+on both. Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language model write the
+full scene caption FLUX.3 expects. The
 MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on macOS, MLX 0.32.4 or later. Requests on the other models
 run as in 0.3.39, except for the changes listed under Changed.
 
@@ -37,6 +38,17 @@ run as in 0.3.39, except for the changes listed under Changed.
   `extra["scheduler"]`. `list_provider_models()` publishes the checkpoint's defaults (the base model's guidance 3.5
   included) and its constraints: `guidance_scale` unsupported on the distilled model and `{"min": 1.0}` on the base
   model, `width` and `height` `{"multiple_of": 16}`.
+- **FLUX.3 Image Klein packages for MLX-Gen.** The distilled entry lists three AbstractFramework packages for
+  MLX-Gen on Apple silicon, each gated under the FLUX Kommunity License v1.0 and keeping the autoencoder at bfloat16:
+  `AbstractFramework/flux-3-image-klein-8bit` (8-bit transformer and text encoder; recommended),
+  `AbstractFramework/flux-3-image-klein-4bit` (a mixed-width package, not a uniform 4-bit one: 6-bit transformer,
+  4-bit text encoder) and `AbstractFramework/flux-3-image-klein-bf16` (bfloat16 throughout). On Apple silicon
+  `abstractvision download flux3-image-klein` (or `black-forest-labs/flux-3-image-klein`) fetches the 8-bit
+  package; `--bits 4`, `--bits 16` or the package id fetch another, and `--provider mlx-gen` the official
+  repository. On MLX-Gen a package id or its short form (`flux-3-image-klein-8bit`, `-4bit`, `-bf16`) runs exactly
+  that package and refuses load-time `quantize`; the key `flux3-image-klein` names several packages and is refused
+  as ambiguous, as `minimax-h3` is; the official repository id runs the official snapshot. The Diffusers backend
+  runs the official repository. The base model has no packages.
 - **FLUX.3 on PyTorch hosts (Diffusers backend).** FLUX.3 runs on a pipeline that is AbstractVision's own
   (`abstractvision.backends.flux3_torch`): prompt encoding, reference preparation, latent layout, schedule, flow-map
   and classifier-free stepping, decoding and device placement are AbstractVision code; Diffusers and Transformers

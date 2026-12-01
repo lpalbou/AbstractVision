@@ -235,6 +235,87 @@ class TestFlux3Identity(Flux3Case):
                 self.assertEqual(base_model, expected)
 
 
+class TestFlux3Packages(Flux3Case):
+    PACKAGES = {
+        "AbstractFramework/flux-3-image-klein-8bit": 8,
+        "AbstractFramework/flux-3-image-klein-4bit": 4,
+        "AbstractFramework/flux-3-image-klein-bf16": 16,
+    }
+
+    def setUp(self):
+        super().setUp()
+        for module in ("abstractvision.model_cache", "abstractvision.backends.mflux"):
+            patcher = patch(f"{module}.framework_hf_cache_roots", return_value=[])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def assert_refused_after(self, run, field):
+        from abstractvision.errors import CapabilityNotSupportedError
+
+        with self.assertRaises(CapabilityNotSupportedError) as caught:
+            run()
+        self.assertEqual(caught.exception.field, field)
+        return caught.exception
+
+    def test_each_package_resolves_by_id_and_tail_to_its_snapshot_as_a_prepared_package(self):
+        snapshots = {repo_id: snapshot(self.cache, repo_id) for repo_id in self.PACKAGES}
+        for repo_id, bits in self.PACKAGES.items():
+            for model in (repo_id, repo_id.rsplit("/", 1)[-1]):
+                with self.subTest(model=model):
+                    resolution = self.backend(model)._resolve()
+                    self.assertEqual(
+                        (
+                            resolution.model_path,
+                            resolution.base_model,
+                            resolution.stored_bits,
+                            resolution.prepared,
+                        ),
+                        (str(snapshots[repo_id]), "flux3-image-klein", bits, True),
+                    )
+
+    def test_a_package_runs_its_stored_weights_without_a_load_time_quantize(self):
+        from abstractvision.types import ImageGenerationRequest
+
+        package = "AbstractFramework/flux-3-image-klein-4bit"
+        snap = snapshot(self.cache, package)
+        backend = self.backend(package)
+        asset = backend.generate_image(ImageGenerationRequest(prompt="a red kite over a dune", seed=7))
+        (init,) = self.inits()
+        self.assertEqual(init[1], "Flux3Klein")
+        self.assertEqual(init[2]["model_path"], str(snap))
+        self.assertIsNone(init[2].get("quantize"))
+        self.assertEqual(asset.metadata["quantization_bits"], 4)
+        refusal = self.assert_refused_after(
+            lambda: backend.generate_image(
+                ImageGenerationRequest(prompt="a red kite over a dune", seed=7, quantize=8)
+            ),
+            "quantize",
+        )
+        self.assertIn("prepared MLX-Gen package", str(refusal))
+
+    def test_a_package_that_is_not_cached_names_its_download(self):
+        from abstractvision.errors import OptionalDependencyMissingError
+
+        for repo_id in self.PACKAGES:
+            with self.subTest(repo_id=repo_id):
+                with self.assertRaisesRegex(
+                    OptionalDependencyMissingError, f"abstractvision download {repo_id}"
+                ):
+                    self.backend(repo_id)._resolve()
+
+    def test_the_key_asks_for_a_package_by_id(self):
+        from abstractvision.errors import OptionalDependencyMissingError
+
+        for repo_id in self.PACKAGES:
+            snapshot(self.cache, repo_id)
+        with self.assertRaisesRegex(
+            OptionalDependencyMissingError,
+            "'flux3-image-klein' is ambiguous .* AbstractFramework/flux-3-image-klein-4bit, "
+            "AbstractFramework/flux-3-image-klein-8bit",
+        ):
+            self.backend("flux3-image-klein")._resolve()
+
+
 class TestFlux3ModelTable(unittest.TestCase):
     def test_both_checkpoints_read_their_numbers_from_flux3_defaults(self):
         from abstractvision.backends.flux3_defaults import Flux3Defaults

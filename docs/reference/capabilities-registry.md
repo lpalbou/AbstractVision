@@ -165,8 +165,12 @@ Download sizes are not stored: `download` and `download --dry-run` read them fro
 `black-forest-labs/flux-3-image-klein` (distilled) and `black-forest-labs/flux-3-image-klein-base` are two entries
 whose `downloads` each list two rows on the same official repository: an `engine: "mlx-gen"`, `target: "mlx"` row
 and an `engine: "diffusers"`, `target: "diffusers"` row, both `bits: 16`, `source: "official"` and `gated: true`. A
-single download of the repository serves both engines; `--provider mlx-gen` or `--provider diffusers` picks the row,
-and the host's target order picks one when neither is named. The Diffusers row fetches the `transformer/`, `vae/` and
+single download of the repository serves both engines; `--provider mlx-gen` or `--provider diffusers` picks the row.
+The distilled entry also lists three AbstractFramework MLX-Gen packages before them, as MiniMax-H3 does: rows with
+`engine: "mlx-gen"`, `source: "abstractframework-mlx-gen"`, `gated: true` and `bits` 8
+(`AbstractFramework/flux-3-image-klein-8bit`, `recommended: true`), 16 (`-bf16`) and 4 (`-4bit`, whose `notes` say
+it is a mixed-width package: 6-bit transformer, 4-bit text encoder). With no provider named, the host's target order
+picks the engine, and on Apple silicon the recommended package. The Diffusers row fetches the `transformer/`, `vae/` and
 `text_encoder/` folders with `modular_model_index.json` and the licence and card files, not the single-file weights
 at the repository root, `variants/` or the prompt upsampler repository.
 

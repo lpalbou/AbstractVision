@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from _flux3_package_catalog import flux3_package_catalog
+from _flux3_package_catalog import flux3_base_package_catalog
 from _mlx_gen_route_fixtures import snapshot
 from _mlx_gen_versions import setUpModule, tearDownModule  # noqa: F401
 
@@ -48,8 +48,8 @@ class ExactVariantCase(unittest.TestCase):
         (snap / "model_index.json").write_text("{}", encoding="utf-8")
         return snap
 
-    def with_flux3_packages(self):
-        self.stack.enter_context(flux3_package_catalog(self.root))
+    def with_flux3_base_packages(self):
+        self.stack.enter_context(flux3_base_package_catalog(self.root))
 
     def resolve(self, model):
         from abstractvision.backends.mflux import MFluxBackendConfig, MFluxVisionBackend
@@ -142,9 +142,10 @@ class TestSixteenBitTails(ExactVariantCase):
 
 
 class TestFlux3Packages(ExactVariantCase):
+    # The distilled packages are the shipped catalog's; the base ones are added for these tests.
     def setUp(self):
         super().setUp()
-        self.with_flux3_packages()
+        self.with_flux3_base_packages()
 
     def cache_flux3_source(self, repo_id):
         snap = snapshot(self.cache, repo_id)

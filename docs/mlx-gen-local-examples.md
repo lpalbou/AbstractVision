@@ -99,8 +99,17 @@ runtime capability. A structured control image (`--control-image`) runs on
 ## Shared adapter contract
 
 The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes plain LoRA
-adapters on its text, edit and multi-reference routes; the key layouts it reads and the files it refuses are in
+adapters on its text, edit and multi-reference routes, on the distilled model's AbstractFramework packages
+(`AbstractFramework/flux-3-image-klein-8bit`, which `abstractvision download flux3-image-klein` fetches; `-4bit`, a
+mixed-width package with a 6-bit transformer and a 4-bit text encoder; `-bf16`) and on the official repositories
+alike. Name a package by its id: on MLX-Gen the key `flux3-image-klein` names several packages and is refused as
+ambiguous. The key layouts it reads and the files it refuses are in
 [Getting started](getting-started.md#lora-adapters).
+
+```bash
+abstractvision download flux3-image-klein
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+```
 
 In Python, use the typed request surface:
 

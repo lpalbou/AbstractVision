@@ -5,8 +5,9 @@ binds to MLX-Gen only where the MLX-Gen runtime is installed, on any platform; w
 the Diffusers route under the repository id, whichever spelling the catalog accepts named it. Explicit `mlx-gen/` and `diffusers/` prefixes keep winning, and a repository
 listed for MLX-Gen only binds to MLX-Gen whether or not the runtime is installed.
 
-All of it holds as well once the catalog lists AbstractFramework packages beside the official FLUX.3 rows: the
-key then selects a package on MLX-Gen, and still names the official repository the Diffusers route serves.
+All of it holds with the AbstractFramework packages the catalog lists beside the official FLUX.3 rows: the key
+selects a package on MLX-Gen, and still names the official repository the Diffusers route serves. A package binds
+to MLX-Gen. The same holds once the base checkpoint lists packages too.
 """
 
 import contextlib
@@ -25,7 +26,7 @@ sys.path.insert(0, str(SRC_DIR))
 from abstractvision import model_downloads  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _flux3_package_catalog import flux3_package_catalog, package_id  # noqa: E402
+from _flux3_package_catalog import flux3_base_package_catalog, package_id  # noqa: E402
 
 FLUX3 = "black-forest-labs/flux-3-image-klein"
 FLUX3_KEY = "flux3-image-klein"
@@ -75,6 +76,18 @@ def _catalog_with_flux3(directory: Path):
 
 
 class TestSharedRepositoryBinding(unittest.TestCase):
+    # What _shared_repository_for_diffusers answers for each name of the FLUX.3 checkpoints and packages.
+    SHARED_REPOSITORY = {
+        FLUX3_KEY: FLUX3,
+        FLUX3: FLUX3,
+        FLUX3.upper(): FLUX3,
+        "flux3-image-klein-base": f"{FLUX3}-base",
+        f"{FLUX3}-base": f"{FLUX3}-base",
+        **{package_id("flux-3-image-klein", suffix): None for suffix in ("8bit", "4bit", "bf16")},
+        **{f"flux-3-image-klein-{suffix}": None for suffix in ("8bit", "4bit", "bf16")},
+    }
+    PACKAGES = tuple(package_id("flux-3-image-klein", suffix) for suffix in ("8bit", "4bit", "bf16"))
+
     def setUp(self):
         from abstractvision.integrations.abstractcore_plugin import _AbstractVisionCapability
 
@@ -221,6 +234,7 @@ class TestSharedRepositoryBinding(unittest.TestCase):
             self.assertFalse(_has_local_mflux_preset(FLUX3_KEY))
             self.assertFalse(_has_local_mflux_preset(WAN_TI2V))
             self.assertTrue(_has_local_mflux_preset(FLUX2_PACKAGE))
+            self.assertTrue(_has_local_mflux_preset(package_id("flux-3-image-klein", "8bit")))
         with self._host(mlx_gen_installed=True):
             self.assertTrue(_has_local_mflux_preset(FLUX3))
             self.assertTrue(_has_local_mflux_preset(FLUX3_KEY))
@@ -229,16 +243,6 @@ class TestSharedRepositoryBinding(unittest.TestCase):
         with self._host(mlx_gen_installed=True, platform="win32"):
             self.assertFalse(_has_local_mflux_preset(FLUX3))
 
-
-class TestSharedRepositoryBindingWithPackages(TestSharedRepositoryBinding):
-    """Every binding above, with -8bit, -4bit and -bf16 packages listed beside each official FLUX.3 row."""
-
-    def setUp(self):
-        super().setUp()
-        stack = contextlib.ExitStack()
-        self.addCleanup(stack.close)
-        stack.enter_context(flux3_package_catalog(Path(stack.enter_context(tempfile.TemporaryDirectory()))))
-
     def test_the_key_still_names_the_official_repository_and_a_package_names_itself(self):
         from abstractvision.integrations.abstractcore_plugin import _shared_repository_for_diffusers
         from abstractvision.model_downloads import find_model_preset
@@ -246,24 +250,12 @@ class TestSharedRepositoryBindingWithPackages(TestSharedRepositoryBinding):
         # The key selects the recommended package on MLX-Gen.
         preset = find_model_preset(FLUX3_KEY, target="mlx", engine="mlx-gen", require_8bit=False)
         self.assertEqual(preset.repo_id, package_id("flux-3-image-klein", "8bit"))
-        for model, expected in (
-            (FLUX3_KEY, FLUX3),
-            (FLUX3, FLUX3),
-            (FLUX3.upper(), FLUX3),
-            ("flux3-image-klein-base", f"{FLUX3}-base"),
-            (f"{FLUX3}-base", f"{FLUX3}-base"),
-            (package_id("flux-3-image-klein", "8bit"), None),
-            ("flux-3-image-klein-8bit", None),
-            (package_id("flux-3-image-klein", "bf16"), None),
-            ("flux-3-image-klein-bf16", None),
-            (package_id("flux-3-image-klein-base", "4bit"), None),
-        ):
+        for model, expected in self.SHARED_REPOSITORY.items():
             with self.subTest(model=model):
                 self.assertEqual(_shared_repository_for_diffusers(model), expected)
 
     def test_a_cached_package_binds_to_mlx_gen_whatever_is_installed(self):
-        for name in ("8bit", "bf16"):
-            package = package_id("flux-3-image-klein", name)
+        for package in self.PACKAGES:
             _make_snapshot(self.cache, package, ("transformer/0.safetensors",))
             for installed in (False, True):
                 with self.subTest(package=package, mlx_gen_installed=installed):
@@ -271,6 +263,42 @@ class TestSharedRepositoryBindingWithPackages(TestSharedRepositoryBinding):
 
                     self.assertEqual(binding["backend_kind"], "mlx-gen")
                     self.assertEqual(binding["model"], package)
+
+    def test_with_a_package_cached_and_not_the_source_the_key_binds_where_the_runtime_runs(self):
+        import shutil
+
+        shutil.rmtree(self.cache / f"models--{FLUX3.replace('/', '--')}")
+        _make_snapshot(self.cache, self.PACKAGES[0], ("transformer/0.safetensors",))
+        for installed, key_backend in ((False, "diffusers"), (True, "mlx-gen")):
+            with self.subTest(mlx_gen_installed=installed):
+                key = self._bind(FLUX3_KEY, mlx_gen_installed=installed, platform="darwin")
+                source = self._bind(FLUX3, mlx_gen_installed=installed, platform="darwin")
+
+                # On MLX-Gen the key then names several packages, and the backend asks for one by id.
+                self.assertEqual(key["backend_kind"], key_backend)
+                self.assertEqual((source["backend_kind"], source["model"]), ("diffusers", FLUX3))
+
+
+class TestSharedRepositoryBindingWithBasePackages(TestSharedRepositoryBinding):
+    """Every binding above, with -8bit, -4bit and -bf16 packages of the base checkpoint added to the catalog."""
+
+    SHARED_REPOSITORY = {
+        **TestSharedRepositoryBinding.SHARED_REPOSITORY,
+        **{package_id("flux-3-image-klein-base", suffix): None for suffix in ("8bit", "4bit", "bf16")},
+        "flux-3-image-klein-base-4bit": None,
+    }
+    PACKAGES = (
+        *TestSharedRepositoryBinding.PACKAGES,
+        *(package_id("flux-3-image-klein-base", suffix) for suffix in ("8bit", "bf16")),
+    )
+
+    def setUp(self):
+        super().setUp()
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(
+            flux3_base_package_catalog(Path(stack.enter_context(tempfile.TemporaryDirectory())))
+        )
 
 
 class TestSharedRepositoryAnswersElsewhere(unittest.TestCase):
