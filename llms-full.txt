@@ -1921,9 +1921,10 @@ abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-kle
 
 - A package loads its weights as stored and refuses `--quantize`. On the official repository, `--quantize 8`
   quantizes the 16-bit weights at load; `get_capabilities().quantize_bits` lists the widths the engine accepts.
-  8-bit stays close to bfloat16; a uniform 4-bit quantization changes visible detail (see the measurements below).
+  `--quantize 4` is a 6-bit transformer with a 4-bit text encoder, the widths of the 4-bit package; the 8-bit
+  weights are closer to bfloat16 (see the measurements below).
 - `--memory-mode low` runs MLX-Gen's low-RAM mode: the text encoder is released before the denoising loop and the
-  transformer before decoding. MLX-Gen measured the same pixels with and without it.
+  transformer before decoding. On text-to-image it gives the pixels of the default mode.
 - An edit with one image keeps it whole (downscaled only above 4 megapixels or 4096 pixels a side), padded to the
   16-pixel grid, and the result is cropped back to its size, so the edit comes back at the size of the input. With
   several images, each is fitted under 1 megapixel and centre-cropped to the grid, and the canvas follows the first
@@ -1933,25 +1934,43 @@ abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-kle
 - On the base model, `--guidance-scale` takes 1.0 or more (1.0 runs without classifier-free guidance; a lower value
   is refused before anything loads). The distilled model refuses `--negative-prompt` before anything loads.
 
-Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with
-128 GB, one process per run; the time is the whole process, model load included, and the memory is the peak physical
-footprint of the process. 16 steps at seed 7 unless stated. The MLX-Gen options map to AbstractVision's as `-q` to
-`--quantize` and `--low-ram` to `--memory-mode low`.
+Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with 128 GB
+and MLX 0.32.5, one process per run; the time is the whole process, model load included, and the memory is the peak
+physical footprint of the process as `/usr/bin/time -l` reports it, in GB of 10^9 bytes. Every row runs a 114-word
+scene caption, or a 70-word edit caption for the edits, at seed 101. The distilled rows run 16 steps and are the
+median of three runs made back to back; the base row is a single run of a faster series (see below). The same request
+repeated differs by up to 1.1 GB of peak memory. The MLX-Gen options map to AbstractVision's as `-q` to `--quantize`
+and `--low-ram` to `--memory-mode low`; a package runs by its id, without `--quantize`.
 
 | Run | Size | Wall time | Peak memory |
 |---|---|---|---|
-| distilled, bfloat16 | 1024 x 1024 | 63 s | 30.7 GB |
-| distilled, `-q 8` | 1024 x 1024 | 62 s | 23.3 GB |
-| distilled, `-q 8 --low-ram` (with step previews) | 1024 x 1024 | 75 s | 8.9 GB |
-| distilled, `-q 4` | 1024 x 1024 | 56 s | 19.7 GB |
-| distilled, `-q 8`, edit with one 500 x 380 image | 500 x 380 | 21 s | 20.8 GB |
-| distilled, `-q 8 --low-ram`, same edit | 500 x 380 | 21 s | 8.7 GB |
-| distilled, `-q 8`, edit with two images (700 x 520 and 1300 x 667) | 688 x 512 | 83 s | 21.3 GB |
-| base, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 65 s | 27.5 GB |
-| base, `-q 8`, 30 steps, guidance 4, negative prompt | 512 x 512 | 41 s | 19.9 GB |
+| distilled, bfloat16 package | 1024 x 1024 | 44 s | 32.6 GB |
+| distilled, bfloat16 package, `--low-ram` | 1024 x 1024 | 44 s | 12.6 GB |
+| distilled, 8-bit package | 1024 x 1024 | 43 s | 23.7 GB |
+| distilled, 8-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.1 GB |
+| distilled, 4-bit package | 1024 x 1024 | 45 s | 21.7 GB |
+| distilled, 4-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.0 GB |
+| distilled, bfloat16 package, edit with one 1024 x 768 reference | 1024 x 768 | 68 s | 32.2 GB |
+| distilled, 8-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 66 s | 23.1 GB |
+| distilled, 4-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 69 s | 20.4 GB |
+| distilled, official repository, bfloat16 | 1024 x 1024 | 40 s | 32.6 GB |
+| base, official repository, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 40 s | 27.6 GB |
 
-Denoising takes about 3.7 s per step at 1024 x 1024 and 0.75 s per step at 512 x 512 in bfloat16. For the same seed,
-`-q 8` agrees with bfloat16 at 39.1 dB PSNR and `-q 4` at 25.3 dB.
+In the table's distilled runs, a denoising step at 1024 x 1024 took 2.2 to 2.8 s at every width (bfloat16, 8-bit and
+4-bit), and about 4 s for the edit with a 1024 x 768 reference. Speed varied from one series of runs to another: in
+another series, three runs of the official repository in bfloat16 took 23 s, 23 s and 29 s for the whole process (1.1
+to 1.5 s per step), and the base run of the table, made right after them, took 0.72 s per step, its two passes
+included. No package was timed in that series, and what made it faster was not measured. The weight files are 18.5 GB for the bfloat16 package, 9.9 GB for the 8-bit package and 6.7 GB for
+the 4-bit package (6-bit transformer, 4-bit text encoder); the autoencoder is bfloat16 in all three.
+
+For the same prompt and seed, the 8-bit package's image is at a median PSNR of 31.9 dB from the bfloat16 image over
+8 text-to-image images (lowest 21.3 dB), and the 4-bit package's at 18.8 dB (lowest 16.6 dB): with a 4-bit text
+encoder the same seed can give another composition. For scale, two different seeds of the bfloat16 model on one
+prompt are 11.1 to 13.0 dB apart. Each package gives the image of the official repository at the same width, pixel
+for pixel (`--quantize` at load for the two quantized packages). `--memory-mode low` gives the pixels of the default
+mode on text-to-image; on an edit it encodes the reference in tiles, so the result can differ slightly. MLX-Gen's
+[FLUX.3 Image Klein Quantization](https://github.com/lpalbou/mlx-gen/blob/main/docs/flux3-quantization.md) page
+has the detail: what each package stores, the error of each width and a blind rating.
 
 ### Other hosts (Diffusers backend)
 
@@ -4149,9 +4168,12 @@ serves both engines.
 - On Apple Silicon, MLX-Gen runs it (`mlx-gen>=0.41.0`), the distilled model also from gated AbstractFramework
   packages: `abstractvision download flux3-image-klein` fetches `AbstractFramework/flux-3-image-klein-8bit`, and
   `--bits 4` or `--bits 16` fetch `AbstractFramework/flux-3-image-klein-4bit` (a mixed-width package: 6-bit
-  transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`. Run a package by its id. MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole
-  process at 1024 x 1024 and 16 steps: 63 s and 30.7 GB peak in bfloat16, 62 s and 23.3 GB with 8-bit quantization at
-  load, 75 s and 8.9 GB with 8-bit and its low-RAM mode (AbstractVision's `memory_mode="low"`).
+  transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`. Run a package by its id.
+  MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole process at 1024 x 1024 and 16 steps, median of three
+  runs: 44 s and 32.6 GB peak with the bfloat16 package, 43 s and 23.7 GB with the 8-bit package, 45 s and 21.7 GB
+  with the 4-bit package; with MLX-Gen's low-RAM mode (AbstractVision's `memory_mode="low"`) 12.6 GB, 8.1 GB and
+  8.0 GB. See [the measurements](getting-started.md#apple-silicon-mlx-gen) for edits, the official repository and
+  the base model.
 - On other hosts, the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs
   `diffusers>=0.42.0` and `transformers>=4.57.0`. FLUX.3 is validated on Apple (MLX-Gen, and the torch route on MPS)
   against the reference pipeline; the torch route has not been run on a CUDA device. With model CPU offload one
@@ -5119,7 +5141,7 @@ Model presets:
 - Prepared local folders work as model values. For example:
   `abstractvision upscale --provider mlx-gen --model /path/to/seedvr2-7b-8bit --image ./input.png --resolution 2x --softness 0.25 --open`.
 - Bonsai ternary and Bonsai binary are pre-packed low-bit MLX artifacts, not q4/q8 prepared folders. Use the exact repo id; guidance is fixed at 1.0 and negative prompts are ignored.
-- FLUX.3 Image Klein runs as the MLX-Gen models `flux3-image-klein` and `flux3-image-klein-base` (`Flux3Klein`; one instance serves text-to-image and edits), the distilled model from its AbstractFramework packages (`AbstractFramework/flux-3-image-klein-8bit`, the recommended one; `-4bit`, a mixed-width package, not a uniform 4-bit one: 6-bit transformer, 4-bit text encoder, bfloat16 autoencoder; `-bf16`) or either model from its official 16-bit repository. A package loads as stored and refuses load-time `quantize`; on an official repository load-time `quantize` applies (8-bit is the practical choice; a uniform 4-bit quantization changes visible detail). On MLX-Gen the key `flux3-image-klein` names several packages and is refused as ambiguous: name a package id, or the repository id for the official snapshot. The distilled model runs 16 steps and refuses a `guidance_scale` other than 1.0 and a negative prompt (`field="negative_prompt"`); the base model runs 50 steps with guidance 3.5 (sent to the engine when the request sets none), takes a negative prompt, and refuses a `guidance_scale` below 1.0. `width` and `height` must be multiples of 16, except for an edit of one image at that image's own displayed size; any other size is refused with the off-grid side as `field`. `extra["scheduler"]` is refused (`field="scheduler"`): the engine samples with its own schedule. `list_provider_models()` publishes these as constraints (`guidance_scale` `{"min": 1.0}` on the base model, `width`/`height` `{"multiple_of": 16}`). Edits run the `flux3.edit` row with one image and `flux3.multi-reference` with 2 to 10; without `extra["width"]`/`["height"]` the result has the size of a single source image, or the first image's canvas. LoRA adapters (the request's, or the configured defaults) reach `Flux3Klein` as `lora_paths` and `lora_scales` on all three rows, as for the other families, and a different adapter set or scale loads the model again. MLX-Gen checks the files when it loads the model, with the same rules as the Diffusers backend's pipeline (see [Getting started](../getting-started.md#lora-adapters)). The other refusals come before anything loads; a negative prompt with guidance 1.0 on the base model is refused by the engine when the run starts. Measured times and memory: [Getting started](../getting-started.md#41-flux3-image-klein).
+- FLUX.3 Image Klein runs as the MLX-Gen models `flux3-image-klein` and `flux3-image-klein-base` (`Flux3Klein`; one instance serves text-to-image and edits), the distilled model from its AbstractFramework packages (`AbstractFramework/flux-3-image-klein-8bit`, the recommended one; `-4bit`, a mixed-width package, not a uniform 4-bit one: 6-bit transformer, 4-bit text encoder, bfloat16 autoencoder; `-bf16`) or either model from its official 16-bit repository. A package loads as stored and refuses load-time `quantize`; on an official repository load-time `quantize` applies (`quantize=4` is a 6-bit transformer with a 4-bit text encoder, the widths of the 4-bit package; the 8-bit weights are closer to bfloat16). On MLX-Gen the key `flux3-image-klein` names several packages and is refused as ambiguous: name a package id, or the repository id for the official snapshot. The distilled model runs 16 steps and refuses a `guidance_scale` other than 1.0 and a negative prompt (`field="negative_prompt"`); the base model runs 50 steps with guidance 3.5 (sent to the engine when the request sets none), takes a negative prompt, and refuses a `guidance_scale` below 1.0. `width` and `height` must be multiples of 16, except for an edit of one image at that image's own displayed size; any other size is refused with the off-grid side as `field`. `extra["scheduler"]` is refused (`field="scheduler"`): the engine samples with its own schedule. `list_provider_models()` publishes these as constraints (`guidance_scale` `{"min": 1.0}` on the base model, `width`/`height` `{"multiple_of": 16}`). Edits run the `flux3.edit` row with one image and `flux3.multi-reference` with 2 to 10; without `extra["width"]`/`["height"]` the result has the size of a single source image, or the first image's canvas. LoRA adapters (the request's, or the configured defaults) reach `Flux3Klein` as `lora_paths` and `lora_scales` on all three rows, as for the other families, and a different adapter set or scale loads the model again. MLX-Gen checks the files when it loads the model, with the same rules as the Diffusers backend's pipeline (see [Getting started](../getting-started.md#lora-adapters)). The other refusals come before anything loads; a negative prompt with guidance 1.0 on the base model is refused by the engine when the run starts. Measured times and memory: [Getting started](../getting-started.md#41-flux3-image-klein).
 - Current shipped backend coverage includes `text_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image, Z-Image, Z-Image Turbo, ERNIE Image Turbo, FIBO, Fibo-lite, Bonsai ternary, and Bonsai binary. `image_to_image` edits are implemented for FLUX.2 klein/base, FLUX.3 Image Klein (up to 10 images), base Qwen Image and Z-Image (latent image-to-image; Z-Image Turbo also masked), Qwen Image Edit, ERNIE Image Turbo, FIBO, Fibo-lite, Fibo-Edit, and Fibo-Edit-RMBG; `image_strength` selects FLUX.2's latent route (see [docs/api.md](../api.md#mlx-gen-image-routes)); FIBO Edit snapshots support masks where the runtime supports them, and FLUX.2 klein runs masked edits with `Flux2KleinInpaint`. `image_upscale` is implemented for SeedVR2.
 
 One-shot shell commands:

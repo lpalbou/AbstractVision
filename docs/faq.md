@@ -206,9 +206,12 @@ serves both engines.
 - On Apple Silicon, MLX-Gen runs it (`mlx-gen>=0.41.0`), the distilled model also from gated AbstractFramework
   packages: `abstractvision download flux3-image-klein` fetches `AbstractFramework/flux-3-image-klein-8bit`, and
   `--bits 4` or `--bits 16` fetch `AbstractFramework/flux-3-image-klein-4bit` (a mixed-width package: 6-bit
-  transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`. Run a package by its id. MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole
-  process at 1024 x 1024 and 16 steps: 63 s and 30.7 GB peak in bfloat16, 62 s and 23.3 GB with 8-bit quantization at
-  load, 75 s and 8.9 GB with 8-bit and its low-RAM mode (AbstractVision's `memory_mode="low"`).
+  transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`. Run a package by its id.
+  MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole process at 1024 x 1024 and 16 steps, median of three
+  runs: 44 s and 32.6 GB peak with the bfloat16 package, 43 s and 23.7 GB with the 8-bit package, 45 s and 21.7 GB
+  with the 4-bit package; with MLX-Gen's low-RAM mode (AbstractVision's `memory_mode="low"`) 12.6 GB, 8.1 GB and
+  8.0 GB. See [the measurements](getting-started.md#apple-silicon-mlx-gen) for edits, the official repository and
+  the base model.
 - On other hosts, the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs
   `diffusers>=0.42.0` and `transformers>=4.57.0`. FLUX.3 is validated on Apple (MLX-Gen, and the torch route on MPS)
   against the reference pipeline; the torch route has not been run on a CUDA device. With model CPU offload one

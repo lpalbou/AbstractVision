@@ -167,23 +167,31 @@ checked at load; the install profiles' floors are unchanged.
   float32 91.2 dB (512x512), 92.1 dB (1024x1024), 93.4 dB (one-reference edit), 89.3 dB (two-reference edit);
   bfloat16 51.8, 53.3, 53.9 and 44.8 dB; base checkpoint (50 steps, guidance 3.5) 53.3 dB. Not run on a CUDA device
   (proposed 036).
-- MLX-Gen 0.41.0 on an Apple M5 Max with 128 GB, one process per run, wall time of the whole process including load,
-  peak physical footprint from `/usr/bin/time -l`; a 79-word scene caption, seed 7, 16 steps unless stated:
+- MLX-Gen 0.41.0 on an Apple M5 Max with 128 GB and MLX 0.32.5, one process per run, wall time of the whole process
+  including load, peak physical footprint from `/usr/bin/time -l` (GB of 10^9 bytes); a 114-word scene caption (a
+  70-word edit caption for the edits), seed 101; distilled rows 16 steps, median of three runs made back to back; the
+  base row a single run:
 
   | Run | Size | Wall time | Peak memory |
   |---|---|---|---|
-  | distilled, bfloat16 | 1024 x 1024 | 63 s | 30.7 GB |
-  | distilled, `-q 8` | 1024 x 1024 | 62 s | 23.3 GB |
-  | distilled, `-q 8 --low-ram` (with step previews) | 1024 x 1024 | 75 s | 8.9 GB |
-  | distilled, prepared 8-bit package | 1024 x 1024 | 52 s | 24.8 GB |
-  | distilled, `-q 4` | 1024 x 1024 | 56 s | 19.7 GB |
-  | distilled, `-q 8`, edit with one 500 x 380 reference | 500 x 380 | 21 s | 20.8 GB |
-  | distilled, `-q 8 --low-ram`, same edit | 500 x 380 | 21 s | 8.7 GB |
-  | distilled, `-q 8`, edit with two references (700 x 520 and 1300 x 667) | 688 x 512 | 83 s | 21.3 GB |
-  | base, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 65 s | 27.5 GB |
-  | base, `-q 8`, 30 steps, guidance 4, negative prompt | 512 x 512 | 41 s | 19.9 GB |
+  | distilled, bfloat16 package | 1024 x 1024 | 44 s | 32.6 GB |
+  | distilled, bfloat16 package, `--low-ram` | 1024 x 1024 | 44 s | 12.6 GB |
+  | distilled, 8-bit package | 1024 x 1024 | 43 s | 23.7 GB |
+  | distilled, 8-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.1 GB |
+  | distilled, 4-bit package | 1024 x 1024 | 45 s | 21.7 GB |
+  | distilled, 4-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.0 GB |
+  | distilled, bfloat16 package, edit with one 1024 x 768 reference | 1024 x 768 | 68 s | 32.2 GB |
+  | distilled, 8-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 66 s | 23.1 GB |
+  | distilled, 4-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 69 s | 20.4 GB |
+  | distilled, official repository, bfloat16 | 1024 x 1024 | 40 s | 32.6 GB |
+  | base, official repository, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 40 s | 27.6 GB |
 
-  Denoising about 3.7 s per step at 1024 x 1024 and 0.75 s per step at 512 x 512 in bfloat16. Same-seed PSNR: `-q 8`
-  against bfloat16 39.1 dB, `-q 4` against bfloat16 25.3 dB; `--low-ram` against the same run without it, and the
-  prepared 8-bit package against `-q 8` at load, identical pixels. Disk: official layout about 20 GB, prepared 8-bit
-  package 9.2 GB.
+  Denoising 2.2 to 2.8 s per step at 1024 x 1024 at every width in the table's distilled runs; in another, faster
+  series, three runs of the official repository in bfloat16 took 23 s, 23 s and 29 s for the whole process (1.1 to
+  1.5 s per step), and the base run, made right after them, 0.72 s per step at 512 x 512. Same-seed PSNR against
+  the bfloat16 image over 8 text-to-image images: 8-bit package median 31.9 dB (lowest 21.3 dB), 4-bit package
+  median 18.8 dB (lowest 16.6 dB); two different seeds of the bfloat16 model on one prompt are 11.1 to 13.0 dB apart.
+  Each package against the official repository at the same width (`-q` at load for the quantized ones), and
+  `--low-ram` against the same text-to-image run without it, identical pixels. Disk: official layout about 20 GB;
+  weight files of the bfloat16 package 18.5 GB, the 8-bit package 9.9 GB, the 4-bit package (6-bit transformer,
+  4-bit text encoder) 6.7 GB; the autoencoder is bfloat16 in all three.

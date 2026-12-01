@@ -848,9 +848,10 @@ abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-kle
 
 - A package loads its weights as stored and refuses `--quantize`. On the official repository, `--quantize 8`
   quantizes the 16-bit weights at load; `get_capabilities().quantize_bits` lists the widths the engine accepts.
-  8-bit stays close to bfloat16; a uniform 4-bit quantization changes visible detail (see the measurements below).
+  `--quantize 4` is a 6-bit transformer with a 4-bit text encoder, the widths of the 4-bit package; the 8-bit
+  weights are closer to bfloat16 (see the measurements below).
 - `--memory-mode low` runs MLX-Gen's low-RAM mode: the text encoder is released before the denoising loop and the
-  transformer before decoding. MLX-Gen measured the same pixels with and without it.
+  transformer before decoding. On text-to-image it gives the pixels of the default mode.
 - An edit with one image keeps it whole (downscaled only above 4 megapixels or 4096 pixels a side), padded to the
   16-pixel grid, and the result is cropped back to its size, so the edit comes back at the size of the input. With
   several images, each is fitted under 1 megapixel and centre-cropped to the grid, and the canvas follows the first
@@ -860,25 +861,43 @@ abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-kle
 - On the base model, `--guidance-scale` takes 1.0 or more (1.0 runs without classifier-free guidance; a lower value
   is refused before anything loads). The distilled model refuses `--negative-prompt` before anything loads.
 
-Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with
-128 GB, one process per run; the time is the whole process, model load included, and the memory is the peak physical
-footprint of the process. 16 steps at seed 7 unless stated. The MLX-Gen options map to AbstractVision's as `-q` to
-`--quantize` and `--low-ram` to `--memory-mode low`.
+Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with 128 GB
+and MLX 0.32.5, one process per run; the time is the whole process, model load included, and the memory is the peak
+physical footprint of the process as `/usr/bin/time -l` reports it, in GB of 10^9 bytes. Every row runs a 114-word
+scene caption, or a 70-word edit caption for the edits, at seed 101. The distilled rows run 16 steps and are the
+median of three runs made back to back; the base row is a single run of a faster series (see below). The same request
+repeated differs by up to 1.1 GB of peak memory. The MLX-Gen options map to AbstractVision's as `-q` to `--quantize`
+and `--low-ram` to `--memory-mode low`; a package runs by its id, without `--quantize`.
 
 | Run | Size | Wall time | Peak memory |
 |---|---|---|---|
-| distilled, bfloat16 | 1024 x 1024 | 63 s | 30.7 GB |
-| distilled, `-q 8` | 1024 x 1024 | 62 s | 23.3 GB |
-| distilled, `-q 8 --low-ram` (with step previews) | 1024 x 1024 | 75 s | 8.9 GB |
-| distilled, `-q 4` | 1024 x 1024 | 56 s | 19.7 GB |
-| distilled, `-q 8`, edit with one 500 x 380 image | 500 x 380 | 21 s | 20.8 GB |
-| distilled, `-q 8 --low-ram`, same edit | 500 x 380 | 21 s | 8.7 GB |
-| distilled, `-q 8`, edit with two images (700 x 520 and 1300 x 667) | 688 x 512 | 83 s | 21.3 GB |
-| base, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 65 s | 27.5 GB |
-| base, `-q 8`, 30 steps, guidance 4, negative prompt | 512 x 512 | 41 s | 19.9 GB |
+| distilled, bfloat16 package | 1024 x 1024 | 44 s | 32.6 GB |
+| distilled, bfloat16 package, `--low-ram` | 1024 x 1024 | 44 s | 12.6 GB |
+| distilled, 8-bit package | 1024 x 1024 | 43 s | 23.7 GB |
+| distilled, 8-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.1 GB |
+| distilled, 4-bit package | 1024 x 1024 | 45 s | 21.7 GB |
+| distilled, 4-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.0 GB |
+| distilled, bfloat16 package, edit with one 1024 x 768 reference | 1024 x 768 | 68 s | 32.2 GB |
+| distilled, 8-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 66 s | 23.1 GB |
+| distilled, 4-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 69 s | 20.4 GB |
+| distilled, official repository, bfloat16 | 1024 x 1024 | 40 s | 32.6 GB |
+| base, official repository, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 40 s | 27.6 GB |
 
-Denoising takes about 3.7 s per step at 1024 x 1024 and 0.75 s per step at 512 x 512 in bfloat16. For the same seed,
-`-q 8` agrees with bfloat16 at 39.1 dB PSNR and `-q 4` at 25.3 dB.
+In the table's distilled runs, a denoising step at 1024 x 1024 took 2.2 to 2.8 s at every width (bfloat16, 8-bit and
+4-bit), and about 4 s for the edit with a 1024 x 768 reference. Speed varied from one series of runs to another: in
+another series, three runs of the official repository in bfloat16 took 23 s, 23 s and 29 s for the whole process (1.1
+to 1.5 s per step), and the base run of the table, made right after them, took 0.72 s per step, its two passes
+included. No package was timed in that series, and what made it faster was not measured. The weight files are 18.5 GB for the bfloat16 package, 9.9 GB for the 8-bit package and 6.7 GB for
+the 4-bit package (6-bit transformer, 4-bit text encoder); the autoencoder is bfloat16 in all three.
+
+For the same prompt and seed, the 8-bit package's image is at a median PSNR of 31.9 dB from the bfloat16 image over
+8 text-to-image images (lowest 21.3 dB), and the 4-bit package's at 18.8 dB (lowest 16.6 dB): with a 4-bit text
+encoder the same seed can give another composition. For scale, two different seeds of the bfloat16 model on one
+prompt are 11.1 to 13.0 dB apart. Each package gives the image of the official repository at the same width, pixel
+for pixel (`--quantize` at load for the two quantized packages). `--memory-mode low` gives the pixels of the default
+mode on text-to-image; on an edit it encodes the reference in tiles, so the result can differ slightly. MLX-Gen's
+[FLUX.3 Image Klein Quantization](https://github.com/lpalbou/mlx-gen/blob/main/docs/flux3-quantization.md) page
+has the detail: what each package stores, the error of each width and a blind rating.
 
 ### Other hosts (Diffusers backend)
 

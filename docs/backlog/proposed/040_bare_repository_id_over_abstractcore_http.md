@@ -37,7 +37,7 @@ proposed published packages for FLUX.3), the id is shared by both engines.
 ## Research, options, and references
 
 - **Option A: the server uses the plugin's binding** for bare ids.
-- **Option B: published MLX packages** (`AbstractFramework/flux-3-image-klein-8bit`, measured 9.2 GB on disk, 24.8 GB
+- **Option B: published MLX packages** (`AbstractFramework/flux-3-image-klein-8bit`, weight files of 9.9 GB, 23.7 GB
   peak at 1024x1024, pixel-identical to `-q 8` at load) give MLX-Gen its own id, which the server already routes.
 - **Option C: document the prefix** (the current state).
 
