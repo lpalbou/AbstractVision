@@ -1,0 +1,1084 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Model-agnostic generative vision abstractions for image and video workflows.">
+      
+      
+      
+        <link rel="canonical" href="https://lpalbou.github.io/abstractvision/backlog/completed/032_flux3_image_klein_on_mlx_gen_and_torch_with_enhance_prompt/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>032 flux3 image klein on mlx gen and torch with enhance prompt - AbstractVision</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/styles/media_carousel.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#task-032-flux3-image-klein-on-mlx-gen-and-pytorch-with-enhance_prompt" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="AbstractVision" class="md-header__button md-logo" aria-label="AbstractVision" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            AbstractVision
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              032 flux3 image klein on mlx gen and torch with enhance prompt
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/lpalbou/abstractvision" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lpalbou/abstractvision
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="AbstractVision" class="md-nav__button md-logo" aria-label="AbstractVision" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    AbstractVision
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lpalbou/abstractvision" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lpalbou/abstractvision
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../mlx-gen-local-examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX-Gen Local Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backends
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/capabilities-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Capabilities Registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/abstractcore-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AbstractCore Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#task-032-flux3-image-klein-on-mlx-gen-and-pytorch-with-enhance_prompt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 032: FLUX.3 Image Klein on MLX-Gen and PyTorch, with enhance_prompt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#main-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Main goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secondary-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secondary goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#context-problem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context / problem
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#research-options-and-references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Research, options, and references
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dependencies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#implementation-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implementation plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#success-criteria" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Success criteria
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#test-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Report">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Summary
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+  <h1>032 flux3 image klein on mlx gen and torch with enhance prompt</h1>
+
+<h2 id="task-032-flux3-image-klein-on-mlx-gen-and-pytorch-with-enhance_prompt">Task 032: FLUX.3 Image Klein on MLX-Gen and PyTorch, with <code>enhance_prompt</code><a class="headerlink" href="#task-032-flux3-image-klein-on-mlx-gen-and-pytorch-with-enhance_prompt" title="Permanent link">&para;</a></h2>
+<p><strong>Date</strong>: 2026-11-30<br />
+<strong>Status</strong>: Completed<br />
+<strong>Priority</strong>: P1  </p>
+<hr />
+<h2 id="main-goals">Main goals<a class="headerlink" href="#main-goals" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Catalog Black Forest Labs' two open FLUX.3 Image Klein checkpoints, <code>black-forest-labs/flux-3-image-klein</code>
+  (step-distilled flow map) and <code>black-forest-labs/flux-3-image-klein-base</code> (undistilled), for <code>text_to_image</code> and
+  <code>image_to_image</code> with up to 10 images.</li>
+<li>Run them on Apple silicon through MLX-Gen (<code>mlx-gen&gt;=0.41.1,&lt;0.42.0</code>, the first release with the <code>flux3</code> family).</li>
+<li>Run them on PyTorch hosts through the Diffusers backend, on a pipeline that AbstractVision owns.</li>
+<li>Let an AbstractCore host write the full scene caption the model is trained on (<code>enhance_prompt</code>).</li>
+</ul>
+<h2 id="secondary-goals">Secondary goals<a class="headerlink" href="#secondary-goals" title="Permanent link">&para;</a></h2>
+<ul>
+<li>One download of the official repository serves both engines.</li>
+<li>Every option either engine cannot apply is refused by name before weights load, never dropped.</li>
+<li>The licence (FLUX Kommunity License v1.0, gated) is visible in the catalog, <code>show-model</code> and the docs.</li>
+</ul>
+<hr />
+<h2 id="context-problem">Context / problem<a class="headerlink" href="#context-problem" title="Permanent link">&para;</a></h2>
+<p>FLUX.3 Image Klein is a 5.5 B parameter transformer with the language tower of Qwen3-VL-4B as text encoder (text
+only) and the FLUX.2 autoencoder. Both checkpoints ship in one repository layout of about 20 GB (transformer
+11.1 GB, text encoder 8.9 GB, autoencoder 0.34 GB); the text encoder and autoencoder files are identical in both.
+The distilled checkpoint runs 16 steps (trained for 4 to 16) without classifier-free guidance or negative prompt;
+the base checkpoint runs 50 steps with guidance 3.5 and a negative prompt. Sizes are multiples of 16 pixels.</p>
+<p>The repositories have no <code>model_index.json</code> (their index is <code>modular_model_index.json</code>), so every snapshot check
+that looked for <code>model_index.json</code> rejected them. Diffusers' own FLUX.3 pipeline depends on a prompt upsampler and
+on parts of Diffusers newer than the install profiles' floor. The model is trained on long scene captions; a short
+prompt sent as typed gives generic images.</p>
+<hr />
+<h2 id="constraints">Constraints<a class="headerlink" href="#constraints" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Keep <code>VisionManager</code>, the request dataclasses and the plugin facade stable; new behaviour is additive.</li>
+<li>Heavy imports stay lazy: importing <code>abstractvision</code> or the backend modules loads no torch, Diffusers or MLX.</li>
+<li>No change to the install profiles' dependency floors in this task (see proposed 035).</li>
+<li>No silent fallback: an engine that cannot apply an option refuses it (ADR 0007).</li>
+<li>Distilled or base is decided by the weights, never by the name a folder has.</li>
+</ul>
+<hr />
+<h2 id="research-options-and-references">Research, options, and references<a class="headerlink" href="#research-options-and-references" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>MLX-Gen</strong>: mlx-gen 0.41.0 adds <code>Flux3Klein</code> (one instance for text-to-image and edits) with capability rows
+  <code>flux3.text</code>, <code>flux3.edit</code> (one image) and <code>flux3.multi-reference</code> (2 to 10). Its PSNR against the Diffusers
+  reference implementation (both bfloat16, same initial noise, 16 steps) is 43.7 dB at 512x512, 44.1 dB at
+  1024x1024, 45.1 dB for a one-reference edit and 34.1 dB for a two-reference edit; the reference in bfloat16 against
+  itself in float32 gives 38.8, 43.7, 49.8 and 33.2 dB on the same cases.</li>
+<li><strong>PyTorch, option A (vendor pipeline)</strong>: Diffusers' FLUX.3 pipeline. Rejected: it couples generation to the
+  prompt upsampler and to vendor pipeline code paths whose behaviour AbstractVision cannot pin.</li>
+<li><strong>PyTorch, option B (own pipeline over vendor network classes)</strong>: AbstractVision writes prompt encoding,
+  reference preparation, latent layout, the shifted schedule (shift 6.93), flow-map and classifier-free stepping,
+  decoding and device placement; Diffusers supplies <code>Flux3Transformer2DModel</code> and <code>AutoencoderKLFlux2</code>, Transformers
+  <code>Qwen3VLForConditionalGeneration</code> and the tokenizer.</li>
+<li><strong>Captions</strong>: Black Forest Labs publishes a 9 B prompt upsampler (<code>black-forest-labs/flux-3-image-klein-pup</code>,
+  Apache-2.0) with its system prompts. The text-to-image system prompt can run on any host language model.</li>
+<li>References: the two model cards and the FLUX Kommunity License v1.0 on Hugging Face; mlx-gen 0.41.0
+  <code>src/mflux/models/flux3</code>; Diffusers 0.43.0 FLUX.3 sources.</li>
+</ul>
+<hr />
+<h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
+<p><strong>Chosen approach</strong>: option B for PyTorch (<code>abstractvision/backends/flux3_torch.py</code>), MLX-Gen's <code>Flux3Klein</code> on
+Apple, a shared torch-free constants module (<code>flux3_defaults.py</code>), and <code>enhance_prompt</code> applied by the AbstractCore
+plugin facade with the published text-to-image system prompt.</p>
+<p><strong>Why</strong>:
+- The own pipeline needs only stable network classes, so its numerics are fixed by AbstractVision and testable with
+  stand-ins; the runtime requirement is checked at load with an actionable message.
+- One constants module keeps steps, guidance, grid, reference limits and schedule identical on both engines.
+- The facade is the only place with a language model in reach, and it can write the caption before the image model
+  is activated, so the two models are not resident for the same step.</p>
+<hr />
+<h2 id="dependencies">Dependencies<a class="headerlink" href="#dependencies" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>ADRs</strong>:</li>
+<li><code>docs/adr/0004_thin_orchestrator_and_backend_owned_model_semantics.md</code></li>
+<li><code>docs/adr/0005_curated_capability_registry_and_download_catalog.md</code></li>
+<li><code>docs/adr/0007_explicit_fallback_and_degraded_mode_disclosure.md</code></li>
+<li><code>docs/adr/0008_validation_and_evidence_based_change_reporting.md</code></li>
+<li><strong>Backlog tasks</strong>:</li>
+<li>Planned: <code>docs/backlog/planned/030_gpu_parity_with_mlx_gen.md</code></li>
+<li>Proposed follow-ups: <code>docs/backlog/proposed/033_flux3_captions_on_every_path.md</code> to
+    <code>docs/backlog/proposed/049_flux3_torch_route_on_its_declared_minimum_versions.md</code></li>
+</ul>
+<hr />
+<h2 id="implementation-plan">Implementation plan<a class="headerlink" href="#implementation-plan" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Catalog entries for both checkpoints with an MLX-Gen row and a Diffusers row on the same repository, licence id
+  and <code>license_name</code>, gated rows, task params (<code>multiple_of: 16</code>, step defaults, unsupported guidance and negative
+  prompt on the distilled model, <code>reference_images</code> description).</li>
+<li>Snapshot recognition by content (<code>is_flux3_snapshot</code>, <code>is_diffusers_snapshot</code>) in the cache, inventory,
+  playground and Diffusers discovery paths; a FLUX.3 snapshot is complete only with the seven parts of
+  <code>Flux3Defaults.SNAPSHOT_FILES</code>, and each missing part is named.</li>
+<li>MLX-Gen model definitions, aliases, base-model inference before the FLUX.2 "klein" names, planner routing for every
+  FLUX.3 edit, the two-step floor, refusal of guidance and of a negative prompt on the distilled model, the guidance
+  floor of 1.0 on base, sizes on the 16-pixel grid (an edit of one picture at its own size excepted), refusal of
+  <code>extra["scheduler"]</code> and of LoRA adapters.</li>
+<li><code>Flux3TorchPipeline</code> and its wiring in the Diffusers backend: one object for both image kinds, dtype policy, a text
+  encoder without the modules the prompt embedding never reads, model CPU offload one network at a time (memory modes
+  <code>default</code> and <code>low</code> on CUDA), edit sizes checked rather than rounded, per-step cancellation, refusals before load.</li>
+<li><code>PromptEnhancer</code> and the packaged profile, covering every name that identifies a FLUX.3 checkpoint; the facade's
+  <code>t2i</code> / <code>t2i_batch</code> apply it after the bound backend has checked the request; every other facade method and every
+  backend refuse it.</li>
+<li>Plugin binding: a bare repository id (any letter case) or catalog key that the catalog also lists for Diffusers
+  binds to MLX-Gen only where the MLX-Gen runtime is installed and the repository is cached, else to Diffusers under
+  the catalog's repository id.</li>
+<li>MLX-Gen pins raised to <code>&gt;=0.41.0,&lt;0.42.0</code>.</li>
+</ul>
+<hr />
+<h2 id="success-criteria">Success criteria<a class="headerlink" href="#success-criteria" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Both checkpoints run text-to-image and edits on MLX-Gen 0.41.0 and on the PyTorch pipeline.</li>
+<li>The PyTorch pipeline matches the vendor pipeline on the same initial noise within bfloat16 rounding.</li>
+<li>Every unsupported option is refused by name on both engines, before weights load except for two base-model cases
+  refused when the run starts (a negative prompt at guidance 1.0 on both engines, a guidance below 1.0 on the
+  Diffusers route; proposed 045).</li>
+<li><code>enhance_prompt</code> produces a caption before the image backend is activated, and is refused everywhere else.</li>
+</ul>
+<hr />
+<h2 id="test-plan">Test plan<a class="headerlink" href="#test-plan" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>.venv/bin/python -m pytest tests/test_flux3_catalog.py tests/test_flux3_backend_binding.py tests/test_flux3_diffusers_backend.py tests/test_flux3_mlx_gen_backend.py tests/test_flux3_prompt_enhancement.py tests/test_flux3_torch_pipeline.py -q</code></li>
+<li><code>.venv/bin/python -m pytest tests/test_model_cache.py tests/test_mflux_backend.py tests/test_packaging_metadata.py tests/test_vision_model_capabilities.py -q</code></li>
+<li>Real-weights comparisons on Apple silicon (below).</li>
+</ul>
+<hr />
+<h2 id="report">Report<a class="headerlink" href="#report" title="Permanent link">&para;</a></h2>
+<h3 id="summary">Summary<a class="headerlink" href="#summary" title="Permanent link">&para;</a></h3>
+<p>AbstractVision 0.3.40 lists FLUX.3 Image Klein and FLUX.3 Image Klein Base, runs them through MLX-Gen 0.41.0 on Apple
+silicon and through <code>Flux3TorchPipeline</code> in the Diffusers backend elsewhere, and offers <code>enhance_prompt</code> on the
+AbstractCore plugin's <code>t2i</code> and <code>t2i_batch</code>. The PyTorch route needs <code>diffusers&gt;=0.42.0</code> and <code>transformers&gt;=4.57.0</code>,
+checked at load; the install profiles' floors are unchanged.</p>
+<h3 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Unit and contract tests (no weights), in six files: 162 passed, 352 subtests passed with the test plan's first
+  command.</li>
+<li><code>tests/test_flux3_catalog.py</code>: catalog entries, licence fields, shared repository, download patterns.</li>
+<li><code>tests/test_flux3_backend_binding.py</code>: bare id binding with and without the MLX-Gen runtime; explicit prefixes.</li>
+<li><code>tests/test_flux3_diffusers_backend.py</code>: one object for both kinds, dtype policy, offload placement, refusals
+    before load, per-step cancellation, snapshot recognition by content.</li>
+<li><code>tests/test_flux3_mlx_gen_backend.py</code>: model inference from ids, names and folders; defaults; guidance and LoRA
+    refusals; one instance for text and edits; reference limits; pins.</li>
+<li><code>tests/test_flux3_prompt_enhancement.py</code>: the packaged system prompt (checked by SHA-256), the switch, the
+    facade order (caption before activation), every refusal.</li>
+<li><code>tests/test_flux3_torch_pipeline.py</code>: schedule, token padding, reference preparation, canvas, guidance rules.</li>
+<li>PyTorch pipeline against the Diffusers vendor pipeline, Apple MPS, real weights, same initial noise (PSNR):
+  float32 91.2 dB (512x512), 92.1 dB (1024x1024), 93.4 dB (one-reference edit), 89.3 dB (two-reference edit);
+  bfloat16 51.8, 53.3, 53.9 and 44.8 dB; base checkpoint (50 steps, guidance 3.5) 53.3 dB. Not run on a CUDA device
+  (proposed 036).</li>
+<li>MLX-Gen 0.41.0 on an Apple M5 Max with 128 GB and MLX 0.32.5, one process per run, wall time of the whole process
+  including load, peak physical footprint from <code>/usr/bin/time -l</code> (GB of 10^9 bytes); a 114-word scene caption (a
+  70-word edit caption for the edits), seed 101; distilled rows 16 steps, median of three runs made back to back; the
+  base row a single run:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Size</th>
+<th>Wall time</th>
+<th>Peak memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>distilled, bfloat16 package</td>
+<td>1024 x 1024</td>
+<td>44 s</td>
+<td>32.6 GB</td>
+</tr>
+<tr>
+<td>distilled, bfloat16 package, <code>--low-ram</code></td>
+<td>1024 x 1024</td>
+<td>44 s</td>
+<td>12.6 GB</td>
+</tr>
+<tr>
+<td>distilled, 8-bit package</td>
+<td>1024 x 1024</td>
+<td>43 s</td>
+<td>23.7 GB</td>
+</tr>
+<tr>
+<td>distilled, 8-bit package, <code>--low-ram</code></td>
+<td>1024 x 1024</td>
+<td>44 s</td>
+<td>8.1 GB</td>
+</tr>
+<tr>
+<td>distilled, 4-bit package</td>
+<td>1024 x 1024</td>
+<td>45 s</td>
+<td>21.7 GB</td>
+</tr>
+<tr>
+<td>distilled, 4-bit package, <code>--low-ram</code></td>
+<td>1024 x 1024</td>
+<td>44 s</td>
+<td>8.0 GB</td>
+</tr>
+<tr>
+<td>distilled, bfloat16 package, edit with one 1024 x 768 reference</td>
+<td>1024 x 768</td>
+<td>68 s</td>
+<td>32.2 GB</td>
+</tr>
+<tr>
+<td>distilled, 8-bit package, edit with one 1024 x 768 reference</td>
+<td>1024 x 768</td>
+<td>66 s</td>
+<td>23.1 GB</td>
+</tr>
+<tr>
+<td>distilled, 4-bit package, edit with one 1024 x 768 reference</td>
+<td>1024 x 768</td>
+<td>69 s</td>
+<td>20.4 GB</td>
+</tr>
+<tr>
+<td>distilled, official repository, bfloat16</td>
+<td>1024 x 1024</td>
+<td>40 s</td>
+<td>32.6 GB</td>
+</tr>
+<tr>
+<td>base, official repository, bfloat16, 50 steps, guidance 3.5</td>
+<td>512 x 512</td>
+<td>40 s</td>
+<td>27.6 GB</td>
+</tr>
+</tbody>
+</table>
+<p>Denoising 2.2 to 2.8 s per step at 1024 x 1024 at every width in the table's distilled runs; in another, faster
+  series, three runs of the official repository in bfloat16 took 23 s, 23 s and 29 s for the whole process (1.1 to
+  1.5 s per step), and the base run, made right after them, 0.72 s per step at 512 x 512. Same-seed PSNR against
+  the bfloat16 image over 8 text-to-image images: 8-bit package median 31.9 dB (lowest 21.3 dB), 4-bit package
+  median 18.8 dB (lowest 16.6 dB); two different seeds of the bfloat16 model on one prompt are 11.1 to 13.0 dB apart.
+  Each package against the official repository at the same width (<code>-q</code> at load for the quantized ones), and
+  <code>--low-ram</code> against the same text-to-image run without it, identical pixels. Disk: official layout about 20 GB;
+  weight files of the bfloat16 package 18.5 GB, the 8-bit package 9.9 GB, the 4-bit package (6-bit transformer,
+  4-bit text encoder) 6.7 GB; the autoencoder is bfloat16 in all three.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.tracking", "navigation.top", "content.code.copy"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../../assets/js/media_carousel.js"></script>
+      
+    
+  </body>
+</html>

@@ -1019,7 +1019,7 @@ AbstractVision.</p>
   local Qwen and Wan Lightning work, q8 is the preferred prepared route when
   memory allows; q4 remains available for tighter memory budgets.</li>
 <li>The current AbstractVision MLX runtime floor is
-  <code>mlx-gen&gt;=0.40.4,&lt;0.41.0</code>, with <code>mlx&gt;=0.32.4</code> on macOS.</li>
+  <code>mlx-gen&gt;=0.41.1,&lt;0.42.0</code>, with <code>mlx&gt;=0.32.4</code> on macOS.</li>
 </ul>
 <p>MLX-Gen is validated on Apple Silicon, and the proof assets on this page are
 Apple validations. The explicit <code>mlx-gen</code> extra also installs on Linux (upstream
@@ -1072,6 +1072,16 @@ directly:</p>
 runtime capability. A structured control image (<code>--control-image</code>) runs on
 <code>AbstractFramework/qwen-image-8bit</code> only and is refused on every other model.</p>
 <h2 id="shared-adapter-contract">Shared adapter contract<a class="headerlink" href="#shared-adapter-contract" title="Permanent link">&para;</a></h2>
+<p>The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes plain LoRA
+adapters on its text, edit and multi-reference routes, on the distilled model's AbstractFramework packages
+(<code>AbstractFramework/flux-3-image-klein-8bit</code>, which <code>abstractvision download flux3-image-klein</code> fetches; <code>-4bit</code>, a
+mixed-width package with a 6-bit transformer and a 4-bit text encoder; <code>-bf16</code>) and on the official repositories
+alike. Name a package by its id: on MLX-Gen the key <code>flux3-image-klein</code> names several packages and is refused as
+ambiguous. The key layouts it reads and the files it refuses are in
+<a href="../getting-started/#lora-adapters">Getting started</a>.</p>
+<div class="highlight"><pre><span></span><code>abstractvision<span class="w"> </span>download<span class="w"> </span>flux3-image-klein
+abstractvision<span class="w"> </span>t2i<span class="w"> </span>--provider<span class="w"> </span>mlx-gen<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/flux-3-image-klein-8bit<span class="w"> </span>--lora<span class="w"> </span>./adapters/watercolor.safetensors<span class="w"> </span>--lora-scale<span class="w"> </span><span class="m">0</span>.8<span class="w"> </span>--seed<span class="w"> </span><span class="m">7</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>caption.txt<span class="k">)</span><span class="s2">"</span><span class="w"> </span>--open
+</code></pre></div>
 <p>In Python, use the typed request surface:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">abstractvision</span><span class="w"> </span><span class="kn">import</span> <span class="n">LoRAAdapterSpec</span><span class="p">,</span> <span class="n">VisionManager</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">abstractvision.backends</span><span class="w"> </span><span class="kn">import</span> <span class="n">MLXGenBackendConfig</span><span class="p">,</span> <span class="n">MLXGenVisionBackend</span>

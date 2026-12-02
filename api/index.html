@@ -572,6 +572,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#flux3-image-klein" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FLUX.3 Image Klein
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#memory-modes-memory_mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1164,6 +1175,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#flux3-image-klein" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FLUX.3 Image Klein
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#memory-modes-memory_mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1331,9 +1353,9 @@
 <p>Backends are execution engines that implement the <code>VisionBackend</code> interface (<a href="../src/abstractvision/backends/base_backend.py"><code>../src/abstractvision/backends/base_backend.py</code></a>).</p>
 <p>Built-in backends live in <a href="../src/abstractvision/backends/"><code>../src/abstractvision/backends/</code></a>:
 - <code>OpenAICompatibleVisionBackend</code> (HTTP)
-- <code>HuggingFaceDiffusersVisionBackend</code> (local Diffusers images; local Diffusers <code>text_to_video</code> groundwork is currently quarantined)
+- <code>HuggingFaceDiffusersVisionBackend</code> (local Diffusers images, FLUX.3 Image Klein on a pipeline of AbstractVision's own; local Diffusers <code>text_to_video</code> groundwork is currently quarantined)
 - <code>StableDiffusionCppVisionBackend</code> (local stable-diffusion.cpp / GGUF)
-- <code>MLXGenVisionBackend</code> / compatibility alias <code>MFluxVisionBackend</code> (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, official FIBO snapshots, shared LoRA adapters, and Wan video)</p>
+- <code>MLXGenVisionBackend</code> / compatibility alias <code>MFluxVisionBackend</code> (local Apple-first MLX-Gen bridge for curated AbstractFramework q4/q8 MLX presets, the FLUX.3 Image Klein packages, official FIBO and FLUX.3 Image Klein snapshots, shared LoRA adapters, and Wan video)</p>
 <p>Backend config classes are re-exported from <code>abstractvision.backends</code> via lazy imports (see <a href="../src/abstractvision/backends/__init__.py"><code>../src/abstractvision/backends/__init__.py</code></a>).</p>
 <p>Provider catalog listing is exposed as a backend contract:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">abstractvision.backends</span><span class="w"> </span><span class="kn">import</span> <span class="n">OpenAICompatibleBackendConfig</span><span class="p">,</span> <span class="n">OpenAICompatibleVisionBackend</span>
@@ -1686,7 +1708,7 @@ For MLX-Gen, that callback reports denoise step counts; use
 <p>MLX-Gen publishes, per model, the routes it can run (its capability rows,
 <code>backend.describe_routes()</code>), and <code>mlxgen generate</code> picks one with its planner.
 The MLX-Gen backend asks the same planner for every <code>image_to_image</code> request on
-FLUX.2, Z-Image and base Qwen-Image, and for a request on any model that sets an
+FLUX.2, FLUX.3 Image Klein, Z-Image and base Qwen-Image, and for a request on any model that sets an
 option only a route applies (<code>image_strength</code> below). The route it selects
 decides the MLX-Gen class and call; other requests run as in 0.3.37. On a model
 the engine publishes no rows for (a local folder whose own name it cannot place),
@@ -1758,7 +1780,10 @@ option, and the 0.3.37 keys <code>extra["images"]</code>, <code>["additional_ima
 <code>["image_paths"]</code> keep working but raise <code>ValueError</code> with the typed list. The
 request runs MLX-Gen's multi-reference route: FLUX.2 klein (<code>Flux2KleinEdit</code>)
 and Qwen-Image-Edit 2509 and 2511 (<code>QwenImageEdit</code>); the first image decides the
-canvas, and no maximum count is published or enforced. A model without that
+canvas, and no maximum count is published or enforced. FLUX.3 Image Klein
+(<code>Flux3Klein</code>, rows <code>flux3.edit</code> and <code>flux3.multi-reference</code>) takes up to 10
+images in all and refuses more; on the Diffusers backend its own pipeline takes the
+same list (see <a href="#flux3-image-klein">FLUX.3 Image Klein</a>). A model without that
 route (plain Qwen-Image-Edit, ERNIE, base Qwen-Image) refuses it
 (<code>field="reference_images"</code>, <code>supported=()</code>), as does a combination with a mask
 or a strength (<code>field=None</code>); every picture counts there, those of the 0.3.37
@@ -1798,6 +1823,72 @@ dropped when not a number, ignored by the FLUX.2 and Qwen-Image-Edit reference
 edits), and on the latent routes new in 0.3.38 it is read as the run's strength
 with the same clamp. It never selects a route and is not read on a masked route.
 Combined with <code>image_strength</code> it raises <code>ValueError</code>.</p>
+<h2 id="flux3-image-klein">FLUX.3 Image Klein<a class="headerlink" href="#flux3-image-klein" title="Permanent link">&para;</a></h2>
+<p><code>black-forest-labs/flux-3-image-klein</code> (distilled: 16 steps, no guidance, no negative prompt) and
+<code>black-forest-labs/flux-3-image-klein-base</code> (50 steps, guidance 3.5, negative prompt) run on two engines from the
+same repository: MLX-Gen on Apple Silicon (<code>mlx-gen&gt;=0.41.1</code>) and, elsewhere, the Diffusers backend on a pipeline
+of AbstractVision's own (<code>diffusers&gt;=0.42.0</code>, <code>transformers&gt;=4.57.0</code>). On MLX-Gen the distilled model also runs from
+the AbstractFramework packages <code>AbstractFramework/flux-3-image-klein-8bit</code> (recommended; what
+<code>abstractvision download flux3-image-klein</code> fetches), <code>-4bit</code> (a mixed-width package: 6-bit transformer, 4-bit text
+encoder) and <code>-bf16</code>; a package is named by its id and loads as stored, without <code>quantize</code>. The repositories and the
+packages are gated (FLUX Kommunity License v1.0). Setup, measurements and caption guidance: <a href="../getting-started/#41-flux3-image-klein">Getting started</a>;
+engine details: <a href="../reference/backends/#flux3-image-klein-a-pipeline-of-abstractvisions-own">Backends</a>.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">abstractvision</span><span class="w"> </span><span class="kn">import</span> <span class="n">VisionManager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">abstractvision.backends</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">HuggingFaceDiffusersBackendConfig</span><span class="p">,</span>
+    <span class="n">HuggingFaceDiffusersVisionBackend</span><span class="p">,</span>
+    <span class="n">MLXGenBackendConfig</span><span class="p">,</span>
+    <span class="n">MLXGenVisionBackend</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">caption</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"caption.txt"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">()</span>  <span class="c1"># a full scene caption, not a few keywords</span>
+
+<span class="c1"># Apple Silicon: MLX-Gen, from the 8-bit package.</span>
+<span class="n">mlx</span> <span class="o">=</span> <span class="n">VisionManager</span><span class="p">(</span>
+    <span class="n">backend</span><span class="o">=</span><span class="n">MLXGenVisionBackend</span><span class="p">(</span><span class="n">config</span><span class="o">=</span><span class="n">MLXGenBackendConfig</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="s2">"AbstractFramework/flux-3-image-klein-8bit"</span><span class="p">))</span>
+<span class="p">)</span>
+<span class="n">image</span> <span class="o">=</span> <span class="n">mlx</span><span class="o">.</span><span class="n">generate_image</span><span class="p">(</span><span class="n">caption</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
+
+<span class="c1"># Other hosts: the Diffusers backend runs the FLUX.3 pipeline (bfloat16 on an accelerator).</span>
+<span class="n">torch_vm</span> <span class="o">=</span> <span class="n">VisionManager</span><span class="p">(</span>
+    <span class="n">backend</span><span class="o">=</span><span class="n">HuggingFaceDiffusersVisionBackend</span><span class="p">(</span>
+        <span class="n">config</span><span class="o">=</span><span class="n">HuggingFaceDiffusersBackendConfig</span><span class="p">(</span><span class="n">model_id</span><span class="o">=</span><span class="s2">"black-forest-labs/flux-3-image-klein"</span><span class="p">)</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="n">edit</span> <span class="o">=</span> <span class="n">torch_vm</span><span class="o">.</span><span class="n">edit_image</span><span class="p">(</span>
+    <span class="n">Path</span><span class="p">(</span><span class="s2">"edit_caption.txt"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(),</span>
+    <span class="n">image</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"photo.png"</span><span class="p">)</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">(),</span>
+    <span class="n">reference_images</span><span class="o">=</span><span class="p">[</span><span class="n">Path</span><span class="p">(</span><span class="s2">"style.png"</span><span class="p">)</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">()],</span>
+    <span class="n">seed</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>generate_image</code> takes <code>width</code>/<code>height</code> (multiples of 16, default 1024x1024), <code>steps</code>, <code>seed</code>, and on the base
+  model <code>guidance_scale</code> (1.0 or more, default 3.5) and <code>negative_prompt</code>. On the distilled model, <code>guidance_scale</code>
+  other than 1.0 and a negative prompt raise <code>CapabilityNotSupportedError</code> naming the field, before anything loads.
+  On the base model, a <code>guidance_scale</code> below 1.0 is refused (MLX-Gen before anything loads, the Diffusers pipeline
+  when the run starts). MLX-Gen refuses a size off the 16-pixel grid; the Diffusers backend rounds it up.</li>
+<li><code>edit_image</code> takes <code>image</code> plus up to 9 <code>reference_images</code> (10 images in all). Without
+  <code>extra={"width": ..., "height": ...}</code> the result has the size of <code>image</code> when it is the only one, and the first
+  image's canvas otherwise. A size given there has sides that are multiples of 16, or is the size of <code>image</code> when it
+  is the only one (up to 4 megapixels and 4096 pixels a side); both engines refuse any other size with the off-grid
+  side as <code>field</code>. A mask, <code>image_strength</code>, outpaint and reframe are refused by name.</li>
+<li>Both methods take <code>lora_adapters=[LoRAAdapterSpec(source=..., scale=...)]</code> on both engines: plain LoRA files in
+  Diffusers / PEFT or Black Forest Labs / ai-toolkit / ComfyUI key layouts, stacked in order, each with its own
+  scale. A file that is not a plain LoRA for this transformer (a few-step adapter with its own output heads, a
+  distillation extract, LoKr or DoRA, the flat kohya layout, among others) raises
+  <code>CapabilityNotSupportedError(field="lora_adapters")</code> with the reason. The layouts, how <code>scale</code> and alpha combine,
+  and the cost of changing adapters: <a href="../getting-started/#lora-adapters">Getting started</a>.</li>
+<li>MLX-Gen takes load-time <code>quantize</code> and <code>memory_mode="low"</code>; the Diffusers pipeline lists <code>"default"</code> and <code>"low"</code>
+  on CUDA (model CPU offload, one network on the GPU at a time): a request for <code>"lowest"</code> is refused before anything
+  loads, and a process-wide <code>"lowest"</code> runs as <code>"low"</code>.</li>
+<li><code>cancel_event</code> stops a run between steps on both engines.</li>
+<li>Prompt enhancement (<code>enhance_prompt</code>) is applied by the AbstractCore plugin facade only: <code>VisionManager</code> and the
+  backends refuse a request that carries it as true (see
+  <a href="../reference/abstractcore-integration/#prompt-enhancement-enhance_prompt">AbstractCore integration</a>).</li>
+</ul>
 <h2 id="memory-modes-memory_mode">Memory modes (<code>memory_mode</code>)<a class="headerlink" href="#memory-modes-memory_mode" title="Permanent link">&para;</a></h2>
 <p>Every generation request (<code>generate_image</code>, <code>edit_image</code>, <code>upscale_image</code>,
 <code>generate_video</code>, <code>image_to_video</code> and their <code>_batch</code> variants) takes
@@ -1887,7 +1978,7 @@ class), and when it does not, or <code>task</code> is <code>None</code>, the pre
 <tr>
 <td>Diffusers on CUDA</td>
 <td>Model CPU offload.</td>
-<td>Sequential CPU offload.</td>
+<td>Sequential CPU offload. Not listed for FLUX.3 Image Klein, which has none: refused on a request, and a process-wide <code>"lowest"</code> runs it as <code>low</code>.</td>
 </tr>
 <tr>
 <td>Diffusers on CPU or MPS</td>
@@ -2100,7 +2191,9 @@ Turbo adapter that schedule loads. <code>minimax-h3</code> loads no adapter. See
 </ul>
 <p>The <code>GenerationCancelledError</code> an MLX-Gen run raises carries no traceback of
   the run, so a caller that keeps it holds none of the run's memory.</p>
-<p>Diffusers and stable-diffusion.cpp check the event before a run starts; the
+<p>The Diffusers backend checks the event after every step on FLUX.3 Image Klein
+  (its own pipeline) and before a run starts on every other model;
+  stable-diffusion.cpp checks it before a run starts; the
   OpenAI-compatible backend cancels its remote job on a remote that advertises
   the vision routes for the model, and elsewhere (the OpenAI API, a remote
   without those routes, a model the remote does not list) checks the event only
@@ -2153,6 +2246,9 @@ AbstractCore plugin through <code>LoRAAdapterSpec</code> plus the request field
 <code>high_noise_transformer</code> / <code>low_noise_transformer</code> assignment. Provider catalogs
 surface exact-route LoRA truth through <code>supports_lora</code>, <code>lora_status</code>,
 <code>lora_target_roles</code>, and <code>lora_validation_profile</code>.</p>
+<p>FLUX.3 Image Klein takes the same contract on MLX-Gen and on the Diffusers
+backend, whose own pipeline merges the adapters into the transformer weights
+(see <a href="#flux3-image-klein">FLUX.3 Image Klein</a>).</p>
 <h2 id="passing-advanced-backend-parameters-extra">Passing advanced backend parameters (<code>extra</code>)<a class="headerlink" href="#passing-advanced-backend-parameters-extra" title="Permanent link">&para;</a></h2>
 <p>Request dataclasses include an <code>extra: dict</code> field (<a href="../src/abstractvision/types.py"><code>../src/abstractvision/types.py</code></a>). Use it to pass backend-specific parameters in a controlled way:</p>
 <div class="highlight"><pre><span></span><code><span class="n">asset_or_ref</span> <span class="o">=</span> <span class="n">vm</span><span class="o">.</span><span class="n">generate_image</span><span class="p">(</span>
@@ -2288,7 +2384,7 @@ The CLI's <code>download</code>, <code>catalog</code>, <code>show-model</code> a
 <li><code>GenerationCancelledError</code> (the request's <code>cancel_event</code> was set)</li>
 <li><code>UnknownModelError</code> (model id isn’t present in the registry)</li>
 <li><code>OptionalDependencyMissingError</code> (backend dependency is missing, e.g. Diffusers/Torch)</li>
-<li><code>GpuOutOfMemoryError</code> (a CUDA out-of-memory during a Diffusers generation: the message names the model's size, its placement, what was free and what to change: a smaller canvas or fewer steps, sequential CPU offload, or the GGUF path; raised instead of torch's traceback. On MLX-Gen MiniMax-H3 routes, raised when MLX-Gen's preflight reports that the weights or a run cannot fit, naming the <code>memory_mode</code> it used and the lower ones; MLX-Gen reports this for MiniMax-H3 only)</li>
+<li><code>GpuOutOfMemoryError</code> (a CUDA out-of-memory during a Diffusers generation: the message names the model's size, its placement, what was free and what to change: a smaller canvas or fewer steps, sequential CPU offload, or the GGUF path, and for FLUX.3 Image Klein a smaller canvas or <code>memory_mode='low'</code>; raised instead of torch's traceback. On MLX-Gen MiniMax-H3 routes, raised when MLX-Gen's preflight reports that the weights or a run cannot fit, naming the <code>memory_mode</code> it used and the lower ones; MLX-Gen reports this for MiniMax-H3 only)</li>
 </ul>
 
 

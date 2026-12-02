@@ -802,7 +802,7 @@
 <p>This folder contains the user-facing documentation for <code>abstractvision</code>.</p>
 <h2 id="start-here-new-users">Start here (new users)<a class="headerlink" href="#start-here-new-users" title="Permanent link">&para;</a></h2>
 <p>1) <a href="../README.md">Project overview + quickstart</a><br />
-2) <a href="getting-started/">Getting started</a> (<a href="getting-started/#one-line-install">one-line install</a>; shell and interactive <code>t2i</code>/<code>i2i</code>; then Diffusers, MLX-Gen, GGUF, OpenAI-compatible HTTP, Playground)
+2) <a href="getting-started/">Getting started</a> (<a href="getting-started/#one-line-install">one-line install</a>; shell and interactive <code>t2i</code>/<code>i2i</code>; then Diffusers, MLX-Gen, <a href="getting-started/#41-flux3-image-klein">FLUX.3 Image Klein</a>, GGUF, OpenAI-compatible HTTP, Playground)
 3) <a href="architecture/">Architecture</a> (how the pieces fit together)</p>
 <h2 id="quick-reference">Quick reference<a class="headerlink" href="#quick-reference" title="Permanent link">&para;</a></h2>
 <ul>
@@ -816,7 +816,7 @@
 <li><a href="reference/configuration/">Configuration (CLI/REPL env vars + flags)</a></li>
 <li><a href="reference/capabilities-registry/">Capability registries (models + adapters)</a></li>
 <li><a href="reference/artifacts/">Artifacts (artifact refs + stores)</a></li>
-<li><a href="reference/abstractcore-integration/">AbstractCore integration (capability plugin + tools)</a></li>
+<li><a href="reference/abstractcore-integration/">AbstractCore integration (capability plugin + tools, <code>enhance_prompt</code>)</a></li>
 <li>Agent-oriented docs: <a href="../llms.txt"><code>../llms.txt</code></a> and <a href="../llms-full.txt"><code>../llms-full.txt</code></a></li>
 </ul>
 <h2 id="abstractframework-ecosystem">AbstractFramework ecosystem<a class="headerlink" href="#abstractframework-ecosystem" title="Permanent link">&para;</a></h2>
@@ -835,7 +835,7 @@
 - <code>generate_angles</code> (<code>multi_view_image</code>) (API exists; no built-in backend implements it yet)</p>
 <p>Built-in backends implement:
 - <strong>Images</strong>: Diffusers, stable-diffusion.cpp, MLX-Gen, OpenAI-compatible HTTP (<a href="../src/abstractvision/backends/"><code>../src/abstractvision/backends/</code></a>)
-- <strong>Current local policy</strong>: MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on <code>AbstractFramework/qwen-image-8bit</code> only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with <code>video_to_video</code> on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit <code>mlx-gen</code> extra also installs on Linux, where it is not validated yet (see <a href="backlog/planned/030_gpu_parity_with_mlx_gen/">backlog 030</a>), and the NVIDIA/Linux <code>gpu</code> / <code>all-gpu</code> profiles do not include it. Local Diffusers <code>text_to_video</code> is experimental and temporarily disabled from normal local surfaces.
+- <strong>Current local policy</strong>: FLUX.3 Image Klein runs through MLX-Gen on Apple Silicon (the distilled model from the <code>AbstractFramework/flux-3-image-klein-8bit</code>, <code>-4bit</code> and <code>-bf16</code> packages, or either model from its official repository) and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both. MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on <code>AbstractFramework/qwen-image-8bit</code> only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with <code>video_to_video</code> on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit <code>mlx-gen</code> extra also installs on Linux, where it is not validated yet (see <a href="backlog/planned/030_gpu_parity_with_mlx_gen/">backlog 030</a>), and the NVIDIA/Linux <code>gpu</code> / <code>all-gpu</code> profiles do not include it. Local Diffusers <code>text_to_video</code> is experimental and temporarily disabled from normal local surfaces.
 - <strong>Video</strong>:
   - MLX-Gen for Wan 2.2 local <code>text_to_video</code> and first-frame <code>image_to_video</code>
   - OpenAI-compatible HTTP for optional <code>text_to_video</code> / <code>image_to_video</code> when endpoints are configured (<a href="../src/abstractvision/backends/openai_compatible.py"><code>openai_compatible.py</code></a>)</p>
