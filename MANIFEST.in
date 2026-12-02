@@ -10,6 +10,7 @@ recursive-include docs/assets *
 recursive-include playground *.html *.md
 recursive-include scripts *.py *.sh *.ps1
 recursive-include tests *.py
+recursive-include tests/resources *
 recursive-include .github *.md *.yml
 prune site
 prune dist

@@ -14,11 +14,13 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from .model_capabilities import VisionModelCapabilitiesRegistry
 from .model_cache import (
+    SnapshotRequirement,
     default_hf_cache_root,
     default_legacy_model_root,
     ensure_hf_repo_snapshot,
     hf_repo_dir,
     hf_snapshot_is_usable,
+    is_diffusers_snapshot,
     looks_like_hf_repo_id,
     resolve_hf_repo_snapshot,
     write_hf_ref,
@@ -169,6 +171,20 @@ _DIFFUSERS_PIPELINE_DIRS = (
     "safety_checker/*",
     "feature_extractor/*",
     "assets/*",
+)
+
+# FLUX.3 repositories hold the Diffusers component folders beside BFL's own layout: a single-file
+# transformer (`model.safetensors`) and VAE (`ae.safetensors`) at the root, and quantized copies
+# under `variants/`. The torch pipeline reads the component folders only (the tokenizer is in
+# `text_encoder/`).
+_FLUX3_DIFFUSERS_PATTERNS = (
+    "modular_model_index.json",
+    "transformer/*",
+    "vae/*",
+    "text_encoder/*",
+    "LICENSE*",
+    "NOTICE*",
+    "*.md",
 )
 
 _STABLE_DIFFUSION_DIFFUSERS_PATTERNS = (
@@ -884,6 +900,48 @@ _PRESETS: Tuple[VisionModelDownloadPreset, ...] = (
         allow_patterns=_COMMON_DIFFUSERS_PATTERNS,
         notes="#FALLBACK: gated on Hugging Face; requires accepting terms + HF token.",
         source_priority=90,
+    ),
+    VisionModelDownloadPreset(
+        key="flux3-image-klein",
+        display_name="FLUX.3 Image Klein (Diffusers)",
+        repo_id="black-forest-labs/flux-3-image-klein",
+        target="diffusers",
+        engine="diffusers",
+        local_dir_name="flux3-image-klein-diffusers",
+        quantization_bits=16,
+        upstream_repo_id=None,
+        source="official",
+        aliases=("flux3-image-klein", "black-forest-labs/flux-3-image-klein", "flux-3-image-klein"),
+        allow_patterns=_FLUX3_DIFFUSERS_PATTERNS,
+        notes=(
+            "Official repository (16-bit): the transformer, VAE and text encoder folders the torch "
+            "pipeline reads. The root single-file weights, variants/ and the prompt upsampler "
+            "repository are not downloaded."
+        ),
+        source_priority=80,
+    ),
+    VisionModelDownloadPreset(
+        key="flux3-image-klein-base",
+        display_name="FLUX.3 Image Klein Base (Diffusers)",
+        repo_id="black-forest-labs/flux-3-image-klein-base",
+        target="diffusers",
+        engine="diffusers",
+        local_dir_name="flux3-image-klein-base-diffusers",
+        quantization_bits=16,
+        upstream_repo_id=None,
+        source="official",
+        aliases=(
+            "flux3-image-klein-base",
+            "black-forest-labs/flux-3-image-klein-base",
+            "flux-3-image-klein-base",
+        ),
+        allow_patterns=_FLUX3_DIFFUSERS_PATTERNS,
+        notes=(
+            "Official repository (16-bit): the transformer, VAE and text encoder folders the torch "
+            "pipeline reads. The root single-file weights, variants/ and the prompt upsampler "
+            "repository are not downloaded."
+        ),
+        source_priority=80,
     ),
     VisionModelDownloadPreset(
         key="z-image",
@@ -2811,7 +2869,7 @@ def _preset_access(preset: VisionModelDownloadPreset) -> Tuple[Optional[bool], s
 
 def snapshot_requirements_for_preset(
     preset: VisionModelDownloadPreset,
-) -> tuple[Tuple[str, ...], bool]:
+) -> tuple[Tuple[SnapshotRequirement, ...], bool]:
     if not preset.in_catalog:
         return tuple(), False
     target = str(preset.target or "").strip().lower()
@@ -2819,7 +2877,7 @@ def snapshot_requirements_for_preset(
     if target in {"hf-snapshot", "mlx", "gguf", "fp8"}:
         return tuple(), True
     if target == "diffusers" or engine == "diffusers":
-        return ("model_index.json",), True
+        return (is_diffusers_snapshot,), True
     if engine in {"transformers", "mflux", "stable-diffusion.cpp", "diffusers-component"}:
         return tuple(), True
     return tuple(), False

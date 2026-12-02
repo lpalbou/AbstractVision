@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import importlib.util
 import inspect
@@ -13,7 +14,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, TypeVar, Union
 from urllib.parse import urlparse
 
 from ..artifacts import RuntimeArtifactStoreAdapter, get_artifact_id, is_artifact_ref
@@ -23,6 +24,8 @@ from ..backends.mflux import MFluxVisionBackend
 from ..backends.openai_compatible import OpenAICompatibleVisionBackend, looks_like_openai_api
 from ..backends.stable_diffusion_cpp import StableDiffusionCppVisionBackend
 from ..errors import AbstractVisionError, CapabilityNotSupportedError
+from ..prompt_enhancement import ENHANCE_PROMPT_FIELD as _ENHANCE_PROMPT
+from ..prompt_enhancement import PromptEnhancer
 from ..types import (
     MEMORY_MODE_DEFAULT,
     ImageEditRequest,
@@ -571,6 +574,37 @@ def _normalize_residency_task(value: Any) -> Optional[str]:
     return task
 
 
+def _shared_repository_for_diffusers(model_id: str) -> Optional[str]:
+    """The repository a model name selects when the catalog serves that repository on both MLX-Gen and
+    Diffusers, as the catalog spells it; None for any other name.
+
+    Every spelling the catalog accepts counts: its key, the repository id in any letter case, an alias.
+    A key that selects a prepared package still names the repository the package was made from; the
+    package's own id names the package.
+    """
+    from ..model_capabilities import VisionModelCapabilitiesRegistry
+    from ..model_downloads import find_model_preset
+
+    requested = str(model_id or "").strip()
+    try:
+        preset = find_model_preset(requested, target="mlx", engine="mlx-gen", require_8bit=False)
+        package = str(preset.repo_id).strip()
+        spelled = requested.lower().replace("_", "-")
+        names_package = spelled in {package.lower(), package.rsplit("/", 1)[-1].lower()}
+        repository = package if names_package else str(preset.upstream_repo_id or package).strip()
+        spec = VisionModelCapabilitiesRegistry().get(repository)
+    except (ValueError, AbstractVisionError):
+        # Not a catalog name, or a repository the catalog has no entry for.
+        return None
+    repo_id = repository.lower()
+    engines = {
+        str(download.engine).strip().lower(): str(download.repo_id).strip()
+        for download in spec.downloads
+        if str(download.repo_id).strip().lower() == repo_id
+    }
+    return engines.get("diffusers") if "mlx-gen" in engines else None
+
+
 def _has_local_mflux_preset(model_id: str) -> bool:
     if not _mlx_gen_runtime_supported_platform():
         return False
@@ -584,6 +618,11 @@ def _has_local_mflux_preset(model_id: str) -> bool:
         from ..model_downloads import find_model_preset, looks_like_hf_repo_id
 
         preset = find_model_preset(str(model_id), target="mlx", engine="mlx-gen", require_8bit=False)
+        # A cached repository that the Diffusers route also serves binds to MLX-Gen only where the
+        # MLX-Gen runtime is installed; a repository only MLX-Gen serves keeps binding to it, so a
+        # missing runtime is reported by the backend that needs it.
+        if not _runtime_installed("mlx-gen") and _shared_repository_for_diffusers(model_id):
+            return False
         candidate_repo_ids = [preset.repo_id]
         for alias in preset.aliases or ():
             if looks_like_hf_repo_id(alias) and alias not in candidate_repo_ids:
@@ -629,7 +668,7 @@ def _canonical_mflux_model_id(model_id: Optional[str]) -> Optional[str]:
         upstream = str(preset.upstream_repo_id or "").strip().lower().replace("_", "-")
         if repo and requested in {repo, repo_tail}:
             return repo_id
-        # Keep explicit q4/q8, legacy, dated, and exact download-repo selectors
+        # Keep explicit q4/q8/bf16, legacy, dated, and exact download-repo selectors
         # intact so routed backends do not collapse distinct cached variants.
         if requested == str(preset.key).strip().lower().replace("_", "-"):
             return str(preset.key)
@@ -640,7 +679,10 @@ def _canonical_mflux_model_id(model_id: Optional[str]) -> Optional[str]:
             if MFluxVisionBackend._cached_source_snapshot(s) is not None:
                 return s
             return str(preset.key)
-        if any(token in requested for token in ("q8", "8bit", "q4", "4bit", "legacy", "2509", "2511")):
+        if any(
+            token in requested
+            for token in ("q8", "8bit", "q4", "4bit", "bf16", "16bit", "legacy", "2509", "2511")
+        ):
             return s
         if "/" in requested:
             return s
@@ -690,6 +732,69 @@ def _refuse_misplaced_typed_options(request_cls: Any, kwargs: Mapping[str, Any],
             field=misplaced[0] if len(misplaced) == 1 else None,
             supported=() if len(misplaced) == 1 else None,
         )
+
+
+# The owner's config key that names a text service to write captions with, ahead of the host's own.
+_HOST_TEXT_SERVICE_CONFIG = "vision_host_text_service"
+
+_FacadeMethod = TypeVar("_FacadeMethod", bound=Callable[..., Any])
+
+
+def _pop_enhance_prompt(kwargs: dict[str, Any]) -> bool:
+    """Take `enhance_prompt` out of a call's keywords and its `extra`: it is a request switch of the
+    plugin, which backends refuse. The keyword wins over `extra`."""
+    value = kwargs.pop(_ENHANCE_PROMPT, None)
+    extra = kwargs.get("extra")
+    if isinstance(extra, Mapping) and _ENHANCE_PROMPT in extra:
+        remaining = dict(extra)
+        in_extra = remaining.pop(_ENHANCE_PROMPT)
+        kwargs["extra"] = remaining
+        if value is None:
+            value = in_extra
+    return PromptEnhancer.requested(value)
+
+
+def _enhance_prompt_switch(*, writes_caption: bool = False) -> Callable[[_FacadeMethod], _FacadeMethod]:
+    """The one place a facade method's `enhance_prompt` is read, so no backend ever receives it.
+
+    A method that writes captions gets the switch as its `enhance_prompt` keyword; any other refuses a
+    true one (`field="enhance_prompt"`) and drops a false one.
+    """
+
+    def decorate(method: _FacadeMethod) -> _FacadeMethod:
+        @functools.wraps(method)
+        def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+            requested = _pop_enhance_prompt(kwargs)
+            if writes_caption:
+                return method(self, *args, enhance_prompt=requested, **kwargs)
+            if requested:
+                raise CapabilityNotSupportedError(
+                    f"{method.__name__}() does not take enhance_prompt: captions are written for "
+                    "text-to-image only (t2i and t2i_batch), by a host text service that takes text only. "
+                    "Write the prompt in full, or use enhance_prompt with t2i.",
+                    field=_ENHANCE_PROMPT,
+                    supported=(False,),
+                )
+            return method(self, *args, **kwargs)
+
+        return call  # type: ignore[return-value]
+
+    return decorate
+
+
+def _host_text_service(owner: Any) -> Any:
+    """The text service that writes captions: the one the owner's config names under
+    `vision_host_text_service`, else the one its AbstractCore host exposes (`capability_host_context.text`)."""
+    config = getattr(owner, "config", None)
+    configured = config.get(_HOST_TEXT_SERVICE_CONFIG) if isinstance(config, Mapping) else None
+    if callable(getattr(configured, "generate_text", None)):
+        return configured
+    try:
+        service = getattr(getattr(owner, "capability_host_context", None), "text", None)
+    except Exception:
+        # A host without capability services.
+        return None
+    return service if callable(getattr(service, "generate_text", None)) else None
 
 
 def _media_bytes(asset: Any) -> bytes:
@@ -974,8 +1079,15 @@ class _AbstractVisionCapability:
                     provider_id = "openai" if head_id == "openai" else "openai-compatible"
                     remote_model = tail.strip()
                 model_id = _strip_openai_model_prefixes(model_id)
-        if model_id and not provider_id and _has_local_mflux_preset(model_id):
-            provider_id = "mlx-gen"
+        if model_id and not provider_id:
+            # A repository both engines serve runs on MLX-Gen where its runtime and its cached weights are
+            # here, else on Diffusers under the repository id, whatever spelling named it.
+            if _has_local_mflux_preset(model_id):
+                provider_id = "mlx-gen"
+            else:
+                shared_repo_id = _shared_repository_for_diffusers(model_id)
+                if shared_repo_id is not None:
+                    provider_id, model_id = "diffusers", shared_repo_id
         if (
             not provider_id
             and model_id.count("/") == 1
@@ -1264,6 +1376,45 @@ class _AbstractVisionCapability:
         # After a request, whatever its outcome: the model its backend holds now is listed.
         if binding.get("local_control"):
             self._note_load(binding, task=task, pinned=False, source="request")
+
+    def _enhanced_prompt(
+        self,
+        prompt: str,
+        *,
+        binding: Mapping[str, Any],
+        tags: dict[str, str] | None,
+        request_kwargs: Mapping[str, Any],
+    ) -> tuple[str, dict[str, str]]:
+        """The caption the owner's text model writes for the bound model, and the tags that record
+        the typed prompt. The request (`request_kwargs`, as the image request is built from them) is
+        checked by the bound backend first, so a request it refuses costs no text call. Runs before the
+        image backend is activated: one heavy model at a time."""
+        model = binding.get("model")
+        profile = PromptEnhancer.profile_for(model)
+        if profile is None:
+            covered = ", ".join(PromptEnhancer.profile().models)
+            raise CapabilityNotSupportedError(
+                f"enhance_prompt has no caption profile for model {model or '(configured default)'!r}. "
+                f"Models with one: {covered}. Send the prompt without enhance_prompt, written in full.",
+                field=_ENHANCE_PROMPT,
+                supported=(False,),
+            )
+        text_service = _host_text_service(self._owner)
+        if text_service is None:
+            raise CapabilityNotSupportedError(
+                "enhance_prompt needs the text service of an AbstractCore host: call it through an "
+                "AbstractCore instance whose text model writes the caption, or send the prompt without "
+                "enhance_prompt.",
+                field=_ENHANCE_PROMPT,
+                supported=(False,),
+            )
+        normalize = getattr(binding["backend"], "normalize_image_generation_request", None)
+        if callable(normalize):
+            normalize(ImageGenerationRequest(prompt=str(prompt), **request_kwargs))
+        caption = PromptEnhancer.enhance(prompt, profile=profile, text_service=text_service)
+        recorded = dict(tags or {})
+        recorded.update({"original_prompt": str(prompt), _ENHANCE_PROMPT: "true"})
+        return caption, recorded
 
     def _activate_request_backend(self, binding: Mapping[str, Any]) -> Any:
         backend = binding["backend"]
@@ -2192,14 +2343,15 @@ class _AbstractVisionCapability:
     def unload_model(self, request: Mapping[str, Any]) -> Dict[str, Any]:
         return self.unload_resident_model(request)
 
-    def t2i(self, prompt: str, **kwargs: Any):
+    @_enhance_prompt_switch(writes_caption=True)
+    def t2i(self, prompt: str, *, enhance_prompt: bool = False, **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
         tags = kwargs.pop("tags", None)
         provider = kwargs.pop("provider", None)
         model = kwargs.pop("model", None)
         binding = self._resolve_backend_binding(provider=provider, model=model)
-        backend = self._activate_request_backend(binding)
+        backend = binding["backend"]
         if kwargs.get("control_image") is not None:
             kwargs["control_image"] = _resolve_bytes_input(kwargs["control_image"], artifact_store=store)
         allowed_request_keys = _request_kwarg_names(ImageGenerationRequest)
@@ -2215,6 +2367,9 @@ class _AbstractVisionCapability:
             merged_extra["model"] = binding["remote_model"]
         if merged_extra:
             kwargs["extra"] = merged_extra
+        if enhance_prompt:
+            prompt, tags = self._enhanced_prompt(str(prompt), binding=binding, tags=tags, request_kwargs=kwargs)
+        backend = self._activate_request_backend(binding)
         vm = VisionManager(
             backend=backend,
             store=self._request_store_adapter(store, run_id=run_id, tags=tags),
@@ -2229,7 +2384,8 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="text_to_image")
 
-    def t2i_batch(self, prompt: str, **kwargs: Any):
+    @_enhance_prompt_switch(writes_caption=True)
+    def t2i_batch(self, prompt: str, *, enhance_prompt: bool = False, **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
         tags = kwargs.pop("tags", None)
@@ -2238,7 +2394,7 @@ class _AbstractVisionCapability:
         count = kwargs.pop("count", 1)
         seeds = kwargs.pop("seeds", None)
         binding = self._resolve_backend_binding(provider=provider, model=model)
-        backend = self._activate_request_backend(binding)
+        backend = binding["backend"]
         if kwargs.get("control_image") is not None:
             kwargs["control_image"] = _resolve_bytes_input(kwargs["control_image"], artifact_store=store)
         allowed_request_keys = _request_kwarg_names(ImageGenerationRequest)
@@ -2254,6 +2410,9 @@ class _AbstractVisionCapability:
             merged_extra["model"] = binding["remote_model"]
         if merged_extra:
             kwargs["extra"] = merged_extra
+        if enhance_prompt:
+            prompt, tags = self._enhanced_prompt(str(prompt), binding=binding, tags=tags, request_kwargs=kwargs)
+        backend = self._activate_request_backend(binding)
         vm = VisionManager(
             backend=backend,
             store=self._request_store_adapter(store, run_id=run_id, tags=tags),
@@ -2271,6 +2430,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="text_to_image")
 
+    @_enhance_prompt_switch()
     def i2i(self, prompt: str, image: Union[bytes, Dict[str, Any], str], **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2318,6 +2478,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="image_to_image")
 
+    @_enhance_prompt_switch()
     def i2i_batch(self, prompt: str, image: Union[bytes, Dict[str, Any], str], **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2373,6 +2534,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="image_to_image")
 
+    @_enhance_prompt_switch()
     def multi_view_image(self, prompt: str, **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         vm = self._make_manager(artifact_store=store)
@@ -2384,6 +2546,7 @@ class _AbstractVisionCapability:
     def generate_angles(self, prompt: str, **kwargs: Any):
         return self.multi_view_image(prompt, **kwargs)
 
+    @_enhance_prompt_switch()
     def upscale_image(self, image: Union[bytes, Dict[str, Any], str], **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2421,6 +2584,7 @@ class _AbstractVisionCapability:
     def image_upscale(self, image: Union[bytes, Dict[str, Any], str], **kwargs: Any):
         return self.upscale_image(image=image, **kwargs)
 
+    @_enhance_prompt_switch()
     def t2v(self, prompt: str, **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2456,6 +2620,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="text_to_video")
 
+    @_enhance_prompt_switch()
     def t2v_batch(self, prompt: str, **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2496,6 +2661,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="text_to_video")
 
+    @_enhance_prompt_switch()
     def i2v(self, image: Union[bytes, Dict[str, Any], str], **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2530,6 +2696,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="image_to_video")
 
+    @_enhance_prompt_switch()
     def v2v(self, prompt: str, video: Union[bytes, Dict[str, Any], str, Path], **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)
@@ -2569,6 +2736,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="video_to_video")
 
+    @_enhance_prompt_switch()
     def upscale_video(self, video: Union[bytes, Dict[str, Any], str, Path], **kwargs: Any):
         """A source clip restored: `video` as v2v takes it (a path is read in place)."""
         store = kwargs.pop("artifact_store", None)
@@ -2604,6 +2772,7 @@ class _AbstractVisionCapability:
             self._release_backend_snapshot(backend)
             self._record_request_run(binding, task="video_upscale")
 
+    @_enhance_prompt_switch()
     def i2v_batch(self, image: Union[bytes, Dict[str, Any], str], **kwargs: Any):
         store = kwargs.pop("artifact_store", None)
         run_id = kwargs.pop("run_id", None)

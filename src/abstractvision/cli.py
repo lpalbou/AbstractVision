@@ -632,7 +632,7 @@ def _cmd_show_model(args: argparse.Namespace) -> int:
     )
     print(spec.model_id)
     print(f"provider: {spec.provider}")
-    print(f"license: {spec.license}")
+    print(f"license: {spec.license}" + (f" ({spec.license_name})" if spec.license_name else ""))
     if spec.notes:
         print(f"notes: {spec.notes}")
     if spec.downloads:
@@ -1126,7 +1126,9 @@ def _cmd_model_catalog(args: argparse.Namespace) -> int:
         if not supported_tasks:
             continue
         tasks = ",".join(supported_tasks)
-        route_specs = runtime_route_specs.get(model_id, {})
+        # MLX-Gen's route rows describe its own runtime, not a Diffusers row of the same model.
+        is_mlx_gen = preset.engine in {"mflux", "mlx-gen"}
+        route_specs = runtime_route_specs.get(model_id, {}) if is_mlx_gen else {}
         lora_statuses = [
             str(route_specs.get(task_name, {}).get("lora_status") or "").strip()
             for task_name in supported_tasks
@@ -1224,6 +1226,7 @@ def _cmd_model_catalog(args: argparse.Namespace) -> int:
                     "model_id": model_id,
                     "provider": spec.provider if spec else "unknown",
                     "license": spec.license if spec else "unknown",
+                    "license_name": (spec.license_name or None) if spec else None,
                     "notes": spec.notes if spec else "",
                     "tasks": runtime_tasks,
                     "task_specs": (
@@ -3751,7 +3754,7 @@ def build_parser() -> argparse.ArgumentParser:
         ap.add_argument(
             "--mflux-base-model",
             default=_env("ABSTRACTVISION_MFLUX_BASE_MODEL"),
-            help="Optional MLX-Gen base family for local paths or custom repos: flux2-klein-4b, flux2-klein-9b, flux2-klein-base-4b, flux2-klein-base-9b, bonsai-image-ternary, bonsai-image-binary, z-image, z-image-turbo, qwen-image/qwen-image-2512, qwen-image-edit-2511, ernie-image-turbo, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, seedvr2-3b/seedvr2-7b, wan2.2-ti2v-5b, or the MiniMax-H3 schedule (minimax-h3-turbo-544p, minimax-h3-turbo, minimax-h3).",
+            help="Optional MLX-Gen base family for local paths or custom repos: flux2-klein-4b, flux2-klein-9b, flux2-klein-base-4b, flux2-klein-base-9b, flux3-image-klein, flux3-image-klein-base, bonsai-image-ternary, bonsai-image-binary, z-image, z-image-turbo, qwen-image/qwen-image-2512, qwen-image-edit-2511, ernie-image-turbo, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, seedvr2-3b/seedvr2-7b, wan2.2-ti2v-5b, or the MiniMax-H3 schedule (minimax-h3-turbo-544p, minimax-h3-turbo, minimax-h3).",
         )
         ap.add_argument(
             "--mflux-model-dir",

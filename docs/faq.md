@@ -32,6 +32,7 @@ Where AbstractVision fits:
 
 - Built-in backends implement **images**: `text_to_image` and `image_to_image`.
 - Local MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V plus task-specific Wan 2.2 A14B `text_to_video` / first-frame `image_to_video`, with `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B. MLX-Gen is validated on Apple Silicon. The explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)); the NVIDIA/Linux `gpu` and `all-gpu` profiles do not include it.
+- FLUX.3 Image Klein (distilled and base) runs text-to-image and edits with up to 10 images through MLX-Gen on Apple Silicon and through the Diffusers backend (a PyTorch pipeline of AbstractVision's own) elsewhere; see [Getting started](getting-started.md#41-flux3-image-klein).
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local runtime surfaces.
 - OpenAI-compatible HTTP can also provide `text_to_video` / `image_to_video` **when** video endpoints are configured.
 - `multi_view_image` exists in the public API (`VisionManager.generate_angles`) but no built-in backend implements it yet (they raise `CapabilityNotSupportedError`).
@@ -195,6 +196,35 @@ Time grows with the canvas and the step count: on the same Mac a default
 TI2V-5B clip (832x480, 121 frames, 50 steps) took about 25 minutes end to end.
 Lower `steps` for quick drafts: it changes the time, not the peak memory.
 
+## How do I run FLUX.3 Image Klein, and on which machines?
+
+Both checkpoints, `black-forest-labs/flux-3-image-klein` (distilled, 16 steps, no guidance, no negative prompt) and
+`black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5, negative prompt), are gated under the FLUX
+Kommunity License v1.0: accept it on the model page first. One download of the official repository (about 20 GB)
+serves both engines.
+
+- On Apple Silicon, MLX-Gen runs it (`mlx-gen>=0.41.1`), the distilled model also from gated AbstractFramework
+  packages: `abstractvision download flux3-image-klein` fetches `AbstractFramework/flux-3-image-klein-8bit`, and
+  `--bits 4` or `--bits 16` fetch `AbstractFramework/flux-3-image-klein-4bit` (a mixed-width package: 6-bit
+  transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`. Run a package by its id.
+  MLX-Gen 0.41.0 measured on an Apple M5 Max (128 GB), whole process at 1024 x 1024 and 16 steps, median of three
+  runs: 44 s and 32.6 GB peak with the bfloat16 package, 43 s and 23.7 GB with the 8-bit package, 45 s and 21.7 GB
+  with the 4-bit package; with MLX-Gen's low-RAM mode (AbstractVision's `memory_mode="low"`) 12.6 GB, 8.1 GB and
+  8.0 GB. See [the measurements](getting-started.md#apple-silicon-mlx-gen) for edits, the official repository and
+  the base model. `steps=8` takes about half the time of the default 16 and stays close to it in MLX-Gen's blind
+  scoring; an edit of a picture FLUX.3 generated needs another seed than the one that made it.
+- On other hosts, the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs
+  `diffusers>=0.42.0` and `transformers>=4.57.0`. FLUX.3 is validated on Apple (MLX-Gen, and the torch route on MPS)
+  against the reference pipeline; the torch route has not been run on a CUDA device. With model CPU offload one
+  network is on the GPU at a time, so the largest one (the transformer, 11.1 GB in bfloat16) plus activations sets
+  the GPU peak.
+
+Both engines take plain LoRA adapters (`--lora`, `lora_adapters=[...]`) on text-to-image and edits; see
+[LoRA adapters](getting-started.md#lora-adapters) for the files they read and refuse.
+
+Write a full scene caption rather than a few keywords, or let the AbstractCore plugin write it with
+`enhance_prompt=True`. Details: [Getting started](getting-started.md#41-flux3-image-klein).
+
 ## How do I know whether a model route supports LoRA?
 
 Use provider/model discovery:
@@ -215,6 +245,9 @@ MLX-Gen route rows surface:
 
 Wan TI2V-5B uses one target role, `transformer`. Wan A14B routes require
 explicit `high_noise_transformer` / `low_noise_transformer` assignment.
+
+On the Diffusers backend, FLUX.3 Image Klein takes adapters on its transformer
+on every route; the catalog's LoRA columns describe MLX-Gen rows only.
 
 ## What do the capability registries mean (and what do they not mean)?
 

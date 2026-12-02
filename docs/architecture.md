@@ -92,7 +92,8 @@ The public API includes `text_to_video`, `image_to_video`, and `multi_view_image
   - Diffusers backend ([`../src/abstractvision/backends/huggingface_diffusers.py`](../src/abstractvision/backends/huggingface_diffusers.py))
   - stable-diffusion.cpp backend ([`../src/abstractvision/backends/stable_diffusion_cpp.py`](../src/abstractvision/backends/stable_diffusion_cpp.py))
   - MLX-Gen backend for curated Apple-first local MLX presets ([`../src/abstractvision/backends/mflux.py`](../src/abstractvision/backends/mflux.py))
-- Local MLX-Gen supports `text_to_image` for curated q4/q8 FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, and official FIBO snapshots; supports `image_to_image` for FLUX.2 klein/base, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Qwen/FIBO masked edits through route-aware runtime checks (and refuses structured control images); and supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for `text_to_video` and first-frame `image_to_video`.
+- Local MLX-Gen supports `text_to_image` for curated q4/q8 FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, official FIBO snapshots, and FLUX.3 Image Klein from its AbstractFramework packages and official repositories; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Qwen/FIBO masked edits through route-aware runtime checks (and refuses structured control images); and supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for `text_to_video` and first-frame `image_to_video`.
+- The Diffusers backend runs vendor Diffusers pipelines, except for FLUX.3 Image Klein, which runs on a pipeline of AbstractVision's own ([`../src/abstractvision/backends/flux3_torch.py`](../src/abstractvision/backends/flux3_torch.py)) built on the Diffusers and Transformers network classes. FLUX.3 runs on two local engines from the same repository: MLX-Gen on Apple Silicon and this pipeline elsewhere.
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local surfaces.
 - OpenAI-compatible HTTP can also support `text_to_video` / `image_to_video` when `text_to_video_path` / `image_to_video_path` are configured ([`../src/abstractvision/backends/openai_compatible.py`](../src/abstractvision/backends/openai_compatible.py)).
 - No built-in backend implements `multi_view_image` yet (they raise `CapabilityNotSupportedError` in `generate_angles(...)`).
@@ -121,17 +122,21 @@ AbstractVision can be discovered by AbstractCore via an entry point:
 flowchart LR
   AC[AbstractCore] -->|loads entry point| Plugin[AbstractVision plugin<br/>register(...)]
   Plugin --> Cap[VisionCapability<br/>(t2i/i2i/t2v/i2v)]
+  Cap -->|t2i with enhance_prompt| Text[Host text service<br/>(the AbstractCore LLM)]
+  Text -->|scene caption| Cap
   Cap --> VM[VisionManager]
-  VM --> BE{Configured backend}
+  VM --> BE{Configured or per-call backend}
   BE --> HTTP[OpenAI-compatible HTTP<br/>OpenAI or local /v1 server]
-  BE --> HF[Local Diffusers]
+  BE --> HF[Local Diffusers<br/>vendor pipelines + FLUX.3 pipeline]
+  BE --> MLX[Local MLX-Gen]
   BE --> SDCPP[Local stable-diffusion.cpp]
 ```
 
 Current plugin behavior (evidence in [`../src/abstractvision/integrations/abstractcore_plugin.py`](../src/abstractvision/integrations/abstractcore_plugin.py)):
 - Default: OpenAI HTTP with backend id `abstractvision:openai`; the legacy backend id `abstractvision:openai-compatible` remains registered and preserves compatible-endpoint defaults when selected directly.
 - Compatible endpoints should set `OPENAI_BASE_URL`; set `ABSTRACTVISION_BACKEND=openai-compatible` when you want to force compatible-endpoint semantics.
-- Local Diffusers and stable-diffusion.cpp are supported when `vision_backend` / `ABSTRACTVISION_BACKEND` selects `diffusers` or `sdcpp`.
+- Local Diffusers, MLX-Gen and stable-diffusion.cpp are supported when `vision_backend` / `ABSTRACTVISION_BACKEND` selects `diffusers`, `mlx-gen` or `sdcpp`, or per call through `provider=` or a prefixed model id (`mlx-gen/...`, `diffusers/...`).
+- `t2i(..., enhance_prompt=True)` asks the host's text service for a full scene caption before the image backend is activated; only the FLUX.3 Image Klein models have a caption profile, and backends refuse the option (see [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)).
 - A request whose provider is `endpoint:<id>` runs on that endpoint profile's OpenAI-compatible API with the profile's own base URL and key (resolved by the owning Core provider's host resolver, then the ambient `abstractcore.providers.endpoint_context` resolver, then AbstractCore's `provider_profiles`; only `openai` / `openai-compatible` profiles are accepted).
 - Configuration is read from `owner.config` keys like `vision_base_url`, `vision_model_id`, `vision_backend`, and backend-specific keys, then falls back to `ABSTRACTVISION_*` and standard OpenAI env vars where relevant.
 

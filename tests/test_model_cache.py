@@ -238,6 +238,174 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestDiffusersSnapshotByContent(unittest.TestCase):
+    """What a snapshot folder is, read from its files: a classic pipeline (model_index.json), a FLUX.3
+    snapshot (its transformer config names FLUX.3's transformer), or neither."""
+
+    FOLDERS = {
+        "classic": {
+            "model_index.json": '{"_class_name": "StableDiffusionPipeline"}',
+            "unet/config.json": "{}",
+            "unet/diffusion_pytorch_model.safetensors": "w",
+        },
+        "flux3": {
+            "modular_model_index.json": '{"_class_name": "Flux3DistilledModularPipeline"}',
+            "transformer/config.json": '{"_class_name": "Flux3Transformer2DModel", "flow_map": true}',
+            "transformer/diffusion_pytorch_model.safetensors": "w",
+            "vae/config.json": '{"_class_name": "AutoencoderKLFlux2"}',
+            "vae/diffusion_pytorch_model.safetensors": "w",
+            "text_encoder/config.json": '{"architectures": ["Qwen3VLForConditionalGeneration"]}',
+            "text_encoder/model.safetensors": "w",
+            "text_encoder/tokenizer.json": "{}",
+        },
+        "other-modular": {
+            "modular_model_index.json": '{"_class_name": "QwenImageModularPipeline"}',
+            "transformer/config.json": '{"_class_name": "QwenImageTransformer2DModel"}',
+            "transformer/diffusion_pytorch_model.safetensors": "w",
+        },
+        "no-index": {
+            "transformer/config.json": '{"_class_name": "QwenImageTransformer2DModel"}',
+            "transformer/diffusion_pytorch_model.safetensors": "w",
+        },
+    }
+
+    @staticmethod
+    def _write(folder, files):
+        for name, text in files.items():
+            path = Path(folder) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return Path(folder)
+
+    def test_each_folder_is_told_apart_by_its_content(self):
+        from abstractvision.model_cache import hf_snapshot_is_usable, is_diffusers_snapshot, is_flux3_snapshot
+
+        expected = {
+            "classic": (True, False),
+            "flux3": (True, True),
+            "other-modular": (False, False),
+            "no-index": (False, False),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            for kind, files in self.FOLDERS.items():
+                with self.subTest(kind=kind):
+                    # The folder's name says nothing: every one is named like FLUX.3.
+                    folder = self._write(Path(td) / kind / "flux-3-image-klein", files)
+                    self.assertEqual((is_diffusers_snapshot(folder), is_flux3_snapshot(folder)), expected[kind])
+                    self.assertEqual(
+                        hf_snapshot_is_usable(
+                            folder, required_files=(is_diffusers_snapshot,), require_weight_files=True
+                        ),
+                        expected[kind][0],
+                    )
+
+    def test_a_flux3_transformer_without_a_modular_index_is_still_flux3(self):
+        from abstractvision.model_cache import is_diffusers_snapshot, is_flux3_snapshot
+
+        files = dict(self.FOLDERS["flux3"])
+        del files["modular_model_index.json"]
+        with tempfile.TemporaryDirectory() as td:
+            folder = self._write(Path(td) / "my-local-model", files)
+            self.assertTrue(is_flux3_snapshot(folder))
+            self.assertTrue(is_diffusers_snapshot(folder))
+
+    def test_a_flux3_snapshot_is_loadable_only_with_every_file_it_needs(self):
+        from abstractvision.model_cache import (
+            flux3_snapshot_missing_files,
+            hf_snapshot_is_usable,
+            is_diffusers_snapshot,
+            is_flux3_snapshot,
+        )
+
+        complete = dict(self.FOLDERS["flux3"])
+
+        def without(*prefixes):
+            return {name: text for name, text in complete.items() if not name.startswith(prefixes)}
+
+        text_encoder = ["text_encoder/config.json", "text_encoder/*.safetensors", "text_encoder/tokenizer.json"]
+        vae = ["vae/config.json", "vae/*.safetensors"]
+        cases = {
+            "complete": (complete, []),
+            "transformer only": (without("text_encoder/", "vae/"), text_encoder + vae),
+            "no vae": (without("vae/"), vae),
+            "no text_encoder": (without("text_encoder/"), text_encoder),
+            "config without transformer weights": (
+                without("transformer/diffusion_pytorch_model.safetensors"),
+                ["transformer/*.safetensors"],
+            ),
+            "no tokenizer.json": (without("text_encoder/tokenizer.json"), ["text_encoder/tokenizer.json"]),
+            # A model_index.json does not stand in for a missing part.
+            "no vae, with a model_index.json": ({**without("vae/"), "model_index.json": "{}"}, vae),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            for label, (files, missing) in cases.items():
+                with self.subTest(case=label):
+                    folder = self._write(Path(td) / label, files)
+                    self.assertTrue(is_flux3_snapshot(folder))  # identity only
+                    self.assertEqual(flux3_snapshot_missing_files(folder), missing)
+                    self.assertEqual(is_diffusers_snapshot(folder), not missing)
+                    self.assertEqual(
+                        hf_snapshot_is_usable(
+                            folder, required_files=(is_diffusers_snapshot,), require_weight_files=True
+                        ),
+                        not missing,
+                    )
+
+    def test_an_unreadable_transformer_config_is_not_flux3(self):
+        from abstractvision.model_cache import is_flux3_snapshot
+
+        with tempfile.TemporaryDirectory() as td:
+            folder = self._write(Path(td) / "broken", {"transformer/config.json": "not json"})
+            self.assertFalse(is_flux3_snapshot(folder))
+            self.assertFalse(is_flux3_snapshot(Path(td) / "missing"))
+
+    def test_cache_lookups_find_classic_and_flux3_snapshots_only(self):
+        from abstractvision.model_cache import (
+            cached_hf_model_sources,
+            import_directory_to_hf_cache,
+            incomplete_hf_model_sources,
+            is_diffusers_snapshot,
+            resolve_hf_repo_snapshot,
+        )
+
+        with tempfile.TemporaryDirectory() as cache_td, tempfile.TemporaryDirectory() as src_td:
+            with patch.dict("os.environ", {"HF_HUB_CACHE": cache_td}, clear=True):
+                for kind, files in self.FOLDERS.items():
+                    repo_id = f"fixture-org/{kind}"
+                    source = self._write(Path(src_td) / kind, files)
+                    snapshot = import_directory_to_hf_cache(source, repo_id=repo_id, cache_dir=cache_td)
+                    loadable = kind in {"classic", "flux3"}
+                    with self.subTest(kind=kind):
+                        found = resolve_hf_repo_snapshot(
+                            repo_id,
+                            cache_dir=cache_td,
+                            required_files=(is_diffusers_snapshot,),
+                            require_weight_files=True,
+                        )
+                        self.assertEqual(found, snapshot if loadable else None)
+                        lookup = {"cache_dir": cache_td, "required_files": (is_diffusers_snapshot,), "require_weight_files": True}
+                        self.assertEqual(bool(cached_hf_model_sources(repo_id, **lookup)), loadable)
+                        self.assertEqual(bool(incomplete_hf_model_sources(repo_id, **lookup)), not loadable)
+
+    def test_a_classic_diffusers_preset_reports_no_inventory_gap(self):
+        from abstractvision import model_downloads as md
+        from abstractvision.model_cache import import_directory_to_hf_cache
+        from abstractvision.model_inventory import local_cache_state
+
+        preset = md.find_model_preset("stabilityai/sd-turbo", target="diffusers", engine="diffusers", require_8bit=False)
+        files = {
+            "model_index.json": '{"_class_name": "StableDiffusionPipeline", "unet": ["diffusers", "UNet2DConditionModel"]}',
+            "unet/config.json": "{}",
+            "unet/diffusion_pytorch_model.safetensors": "w",
+        }
+        with tempfile.TemporaryDirectory() as cache_td, tempfile.TemporaryDirectory() as src_td:
+            with patch.dict("os.environ", {"HF_HUB_CACHE": cache_td}, clear=True):
+                source = self._write(Path(src_td) / "sd-turbo", files)
+                import_directory_to_hf_cache(source, repo_id=preset.repo_id, cache_dir=cache_td)
+                state = local_cache_state(preset, extra_roots=())
+        self.assertEqual((state.state, state.gaps), ("cached", ()))
+
+
 class TestLocalModelName(unittest.TestCase):
     # The specification table shared with mlx-gen's `ConfigResolution.identifying_name`, row by row.
     def test_the_shared_specification_table(self):

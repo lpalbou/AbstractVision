@@ -286,6 +286,7 @@ macOS Metal (Apple Silicon) quick picks:
 
 - If you want **local quantized FLUX.2** on Metal: start with `AbstractFramework/flux.2-klein-4b-4bit`, then use `AbstractFramework/flux.2-klein-4b-8bit` when quality is more important than memory.
 - If you want a fast local FLUX.2 for iteration: `AbstractFramework/flux.2-klein-4b-4bit` through MLX-Gen is usually the most practical Apple Silicon starting point.
+- If you want **FLUX.3 Image Klein**: `AbstractFramework/flux-3-image-klein-8bit` through MLX-Gen, which `abstractvision download flux3-image-klein` fetches (gated; see section **4.1) FLUX.3 Image Klein**).
 - If you want strong prompt following + text rendering: use exact MLX-Gen ids such as `AbstractFramework/qwen-image-2512-4bit` or `AbstractFramework/ernie-image-turbo-4bit`, select the matching `-8bit` repo when quality is more important than memory, or use `Qwen/Qwen-Image-2512` / `baidu/ERNIE-Image-Turbo` through Diffusers on `mps` when you want the full Diffusers path.
 
 Recommended default (local, cross-platform) — Stable Diffusion 1.5:
@@ -308,6 +309,7 @@ Jump to detailed recipes:
 - Apple Silicon MLX-Gen: section **2.2) Apple Silicon MLX-Gen (q4 first)**
 - Qwen Image: section **3) Qwen Image (Diffusers)**
 - FLUX 2 details: section **4) FLUX 2 (Diffusers)**
+- FLUX.3 Image Klein (MLX-Gen on Apple silicon, Diffusers elsewhere): section **4.1) FLUX.3 Image Klein**
 - SD3.5: section **5) Stable Diffusion 3.5 (Diffusers, gated)**
 
 ---
@@ -444,6 +446,8 @@ abstractvision download briaai/FIBO --provider mlx-gen
 abstractvision download briaai/Fibo-lite --provider mlx-gen
 abstractvision download briaai/Fibo-Edit --provider mlx-gen
 abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen
+# FLUX.3 Image Klein: gated, accept the FLUX Kommunity License v1.0 on the package page first.
+abstractvision download AbstractFramework/flux-3-image-klein-8bit --provider mlx-gen
 abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen
 abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen
 abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen
@@ -461,6 +465,10 @@ Bonsai is different: `prism-ml/bonsai-image-ternary-4B-mlx-2bit` (ternary 2-bit)
 and `prism-ml/bonsai-image-binary-4B-mlx-1bit` (binary 1-bit) are pre-packed MLX
 checkpoints consumed directly by MLX-Gen. Use the exact repo id, keep guidance
 at 1.0, and do not use them for image-to-image.
+FLUX.3 Image Klein runs from the AbstractFramework packages of the distilled model
+(`-8bit` recommended, `-4bit` a mixed-width package, `-bf16`) or from the official
+16-bit repositories, quantized at load with `--quantize 8`; see section
+**4.1) FLUX.3 Image Klein**.
 SeedVR2 uses the official `ByteDance-Seed/SeedVR2-3B` and
 `ByteDance-Seed/SeedVR2-7B` bases plus canonical prepared packages:
 `AbstractFramework/seedvr2-3b-8bit` is the default upscaler,
@@ -754,6 +762,265 @@ Example (`FLUX.2-dev`, gated; you must pre-download it into your HF cache first)
 ```
 
 If you use gated models (like `FLUX.2-dev`), you typically must accept the model’s terms on Hugging Face and set `HF_TOKEN` in your environment.
+
+---
+
+## 4.1) FLUX.3 Image Klein
+
+Black Forest Labs' FLUX.3 Image Klein generates images from text and edits with 1 to 10 images. Two checkpoints are
+in the catalog:
+
+| Model id | Default steps | Guidance | Negative prompt |
+|---|---|---|---|
+| `black-forest-labs/flux-3-image-klein` (step-distilled) | 16 | none: leave it unset (1.0 is accepted and means none) | not taken |
+| `black-forest-labs/flux-3-image-klein-base` (undistilled) | 50 | 3.5 (at least 1.0; 1.0 runs without classifier-free guidance) | taken (with a guidance above 1.0) |
+
+Both have a 5.5 B parameter transformer, the language tower of Qwen3-VL-4B as text encoder and the FLUX.2
+autoencoder. Sizes are multiples of 16 pixels, 1024x1024 by default.
+
+### Access and licence
+
+Both repositories are gated under the FLUX Kommunity License v1.0. Accept the licence on the model page while logged
+in to Hugging Face, then download with your Hugging Face token (`HF_TOKEN`, or `abstractvision download --token`). The licence allows
+non-commercial use; a user or organisation under US$5M of gross annual revenue (affiliates included) may also use the
+outputs commercially, and must then filter content or review outputs before release, and disclose that they were
+made with AI where the law requires it. `abstractvision show-model black-forest-labs/flux-3-image-klein` prints the
+catalog's summary with the licence sections it cites. The text encoder is Apache-2.0.
+
+### Download
+
+On Apple silicon, MLX-Gen runs the distilled model from AbstractFramework packages made from the official repository.
+They are gated under the same licence: accept it on each package page while logged in.
+
+| Package | Weights |
+|---|---|
+| `AbstractFramework/flux-3-image-klein-8bit` (recommended) | 8-bit transformer and text encoder, bfloat16 autoencoder |
+| `AbstractFramework/flux-3-image-klein-4bit` | a mixed-width package, not a uniform 4-bit one: 6-bit transformer, 4-bit text encoder, bfloat16 autoencoder |
+| `AbstractFramework/flux-3-image-klein-bf16` | bfloat16 throughout |
+
+On Apple silicon, `abstractvision download flux3-image-klein` (or the repository id
+`black-forest-labs/flux-3-image-klein`) fetches the 8-bit package. `--bits 4` and `--bits 16` fetch the other two,
+as does the package id:
+
+```bash
+abstractvision show-model black-forest-labs/flux-3-image-klein
+abstractvision download flux3-image-klein --dry-run
+abstractvision download flux3-image-klein
+abstractvision download flux3-image-klein --bits 4
+abstractvision download AbstractFramework/flux-3-image-klein-bf16
+```
+
+The official repositories are the source the Diffusers backend runs, and MLX-Gen reads them too. Each has an MLX-Gen
+row and a Diffusers row on the same repository, so one download serves both engines (about 20 GB per checkpoint:
+transformer 11.1 GB, text encoder 8.9 GB, autoencoder 0.34 GB). The base model has no packages: it runs from its
+official repository on both engines.
+
+```bash
+abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen
+abstractvision download black-forest-labs/flux-3-image-klein-base --provider mlx-gen
+abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers
+```
+
+`--provider diffusers` fetches the source for the Diffusers backend. Either provider fetches the transformer,
+autoencoder and text-encoder folders; the single-file weights at the repository root, the quantized copies under
+`variants/` and the prompt upsampler repository are not downloaded.
+
+### Apple silicon (MLX-Gen)
+
+MLX-Gen runs FLUX.3 from `mlx-gen>=0.41.1` (installed by `abstractvision[mlx-gen]` and `abstractvision[apple]`). Name
+a package by its id: on MLX-Gen the key `flux3-image-klein` names several packages and is refused as ambiguous. Write
+the caption to a file and pass it as the prompt:
+
+```bash
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --memory-mode low --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-4bit --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein --quantize 8 --seed 7 "$(cat caption.txt)" --open
+abstractvision t2i --provider mlx-gen --model black-forest-labs/flux-3-image-klein-base --quantize 8 --steps 30 --guidance-scale 4 --negative-prompt "blurry, low contrast, washed out colors" --width 512 --height 512 --seed 7 "$(cat caption.txt)" --open
+```
+
+Edits take the source image and up to 9 reference images (`--reference-image`, repeated):
+
+```bash
+abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --image ./photo.png "$(cat edit_caption.txt)" --open
+abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --image ./first.png --reference-image ./second.png "$(cat combine_caption.txt)" --open
+```
+
+- A package loads its weights as stored and refuses `--quantize`. On the official repository, `--quantize 8`
+  quantizes the 16-bit weights at load; `get_capabilities().quantize_bits` lists the widths the engine accepts.
+  `--quantize 4` is a 6-bit transformer with a 4-bit text encoder, the widths of the 4-bit package; the 8-bit
+  weights are closer to bfloat16 (see the measurements below).
+- `--memory-mode low` runs MLX-Gen's low-RAM mode: the text encoder is released before the denoising loop and the
+  transformer before decoding. On text-to-image it gives the pixels of the default mode.
+- An edit with one image keeps it whole (downscaled only above 4 megapixels or 4096 pixels a side), padded to the
+  16-pixel grid, and the result is cropped back to its size, so the edit comes back at the size of the input. With
+  several images, each is fitted under 1 megapixel and centre-cropped to the grid, and the canvas follows the first
+  one. In Python, `extra={"width": ..., "height": ...}` sets another size: sides that are multiples of 16, or, for
+  an edit of one image of at most 4 megapixels and 4096 pixels a side, that image's own size. Any other size is
+  refused with the side that is off the grid as `field`.
+- On the base model, `--guidance-scale` takes 1.0 or more (1.0 runs without classifier-free guidance; a lower value
+  is refused before anything loads). The distilled model refuses `--negative-prompt` before anything loads.
+- The distilled model runs 16 steps by default and is trained for 4 to 16. `--steps 8` takes about half the time:
+  scored blind against 16 steps by MLX-Gen on 14 prompts at four seeds, it stays close on every dimension, with its
+  largest gap on exact counts of objects. `--steps 4` is a draft setting. Peak memory is the same at every step count
+  (see [FLUX.3 Image Klein Comparison](https://github.com/lpalbou/mlx-gen/blob/main/docs/flux3-comparison.md#by-step-count)).
+- Give an edit another seed than the picture it edits when FLUX.3 generated that picture: with the same seed and
+  size the edit starts from the same noise and comes back almost unchanged. A request without `--seed` draws a
+  random one, which satisfies the rule.
+
+Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with 128 GB
+and MLX 0.32.5, one process per run; the time is the whole process, model load included, and the memory is the peak
+physical footprint of the process as `/usr/bin/time -l` reports it, in GB of 10^9 bytes. Every row runs a 114-word
+scene caption, or a 70-word edit caption for the edits, at seed 101. The distilled rows run 16 steps and are the
+median of three runs made back to back; the base row is a single run of a faster series (see below). The same request
+repeated differs by up to 1.1 GB of peak memory. The MLX-Gen options map to AbstractVision's as `-q` to `--quantize`
+and `--low-ram` to `--memory-mode low`; a package runs by its id, without `--quantize`.
+
+| Run | Size | Wall time | Peak memory |
+|---|---|---|---|
+| distilled, bfloat16 package | 1024 x 1024 | 44 s | 32.6 GB |
+| distilled, bfloat16 package, `--low-ram` | 1024 x 1024 | 44 s | 12.6 GB |
+| distilled, 8-bit package | 1024 x 1024 | 43 s | 23.7 GB |
+| distilled, 8-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.1 GB |
+| distilled, 4-bit package | 1024 x 1024 | 45 s | 21.7 GB |
+| distilled, 4-bit package, `--low-ram` | 1024 x 1024 | 44 s | 8.0 GB |
+| distilled, bfloat16 package, edit with one 1024 x 768 reference | 1024 x 768 | 68 s | 32.2 GB |
+| distilled, 8-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 66 s | 23.1 GB |
+| distilled, 4-bit package, edit with one 1024 x 768 reference | 1024 x 768 | 69 s | 20.4 GB |
+| distilled, official repository, bfloat16 | 1024 x 1024 | 40 s | 32.6 GB |
+| base, official repository, bfloat16, 50 steps, guidance 3.5 | 512 x 512 | 40 s | 27.6 GB |
+
+In the table's distilled runs, a denoising step at 1024 x 1024 took 2.2 to 2.8 s at every width (bfloat16, 8-bit and
+4-bit), and about 4 s for the edit with a 1024 x 768 reference. Speed varied from one series of runs to another: in
+another series, three runs of the official repository in bfloat16 took 23 s, 23 s and 29 s for the whole process (1.1
+to 1.5 s per step), and the base run of the table, made right after them, took 0.72 s per step, its two passes
+included. No package was timed in that series, and what made it faster was not measured. The weight files are 18.5 GB for the bfloat16 package, 9.9 GB for the 8-bit package and 6.7 GB for
+the 4-bit package (6-bit transformer, 4-bit text encoder); the autoencoder is bfloat16 in all three.
+
+For the same prompt and seed, the 8-bit package's image is at a median PSNR of 31.9 dB from the bfloat16 image over
+8 text-to-image images (lowest 21.3 dB), and the 4-bit package's at 18.8 dB (lowest 16.6 dB): with a 4-bit text
+encoder the same seed can give another composition. For scale, two different seeds of the bfloat16 model on one
+prompt are 11.1 to 13.0 dB apart. Each package gives the image of the official repository at the same width, pixel
+for pixel (`--quantize` at load for the two quantized packages). `--memory-mode low` gives the pixels of the default
+mode on text-to-image; on an edit it encodes the reference in tiles, so the result can differ slightly. MLX-Gen's
+[FLUX.3 Image Klein Quantization](https://github.com/lpalbou/mlx-gen/blob/main/docs/flux3-quantization.md) page
+has the detail: what each package stores, the error of each width and a blind rating.
+
+### Other hosts (Diffusers backend)
+
+The Diffusers backend runs FLUX.3 on a pipeline that is AbstractVision's own: prompt encoding, reference preparation,
+latent layout, schedule, flow-map and classifier-free stepping, decoding and device placement are AbstractVision
+code, and Diffusers and Transformers supply only the network classes (`Flux3Transformer2DModel`,
+`AutoencoderKLFlux2`, `Qwen3VLForConditionalGeneration`) and the tokenizer. It needs `diffusers>=0.42.0` and
+`transformers>=4.57.0`, which the install profiles do not require; the backend checks them when the model loads and
+names the upgrade:
+
+```bash
+pip install -U 'diffusers>=0.42.0' 'transformers>=4.57.0'
+abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers
+abstractvision t2i --provider diffusers --model black-forest-labs/flux-3-image-klein --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider diffusers --model black-forest-labs/flux-3-image-klein --image ./photo.png "$(cat edit_caption.txt)" --open
+```
+
+- The transformer and text encoder run in bfloat16 on an accelerator and in float32 on the processor;
+  `--diffusers-torch-dtype float32` is accepted and float16 is refused. The autoencoder always runs in float32.
+- The text encoder holds only what the prompt embedding reads: 33 of the 36 language layers and no vision tower,
+  about 1.3 GiB less resident than the whole Qwen3-VL-4B model. The download is the same.
+- On CUDA, the memory modes are `default` and `low`. Model CPU offload (`--memory-mode low`, or the automatic
+  placement when the whole model does not fit) keeps one network on the GPU at a time, so the peak is the largest
+  network (the transformer, 11.1 GB in bfloat16) plus activations. FLUX.3 has no sequential CPU offload, so it lists
+  no `lowest`: `--memory-mode lowest` is refused before anything loads, and `ABSTRACTVISION_MEMORY_MODE=lowest`, set
+  for the whole process, runs FLUX.3 as `low`. Out of GPU memory, the error suggests a smaller size and
+  `memory_mode='low'`.
+- Text-to-image sizes are rounded up to a multiple of 16. An edit runs at the size asked for when both sides are
+  multiples of 16, or at the source image's own size when it is the only image and at most 4 megapixels and 4096
+  pixels a side (the result is cropped back to it); any other size is refused with `field="width"` or
+  `field="height"` before anything loads.
+- On the base model, `guidance_scale` takes 1.0 or more; a lower value is refused with `field="guidance_scale"`.
+- The pipeline loads the snapshot's component folders: a configured weight `variant` is refused with
+  `field="variant"`. A preload warms it with one 256 x 256 image.
+- The initial noise is drawn on the processor, so a seed gives the same noise on every device.
+- The pipeline was validated on Apple silicon (MPS) against the Diffusers reference pipeline with the real weights
+  and the same initial noise. PSNR in float32: 91.2 dB at 512 x 512, 92.1 dB at 1024 x 1024, 93.4 dB for a
+  one-reference edit, 89.3 dB for a two-reference edit; in bfloat16: 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for
+  the base checkpoint (50 steps, guidance 3.5). It has not been run on a CUDA device.
+
+### Captions
+
+The model is trained on full scene captions, and a short prompt sent as typed gives generic images. Lead with the
+medium and style, then the scene, the lighting and the camera, then each subject with its colours, materials and
+position:
+
+```text
+Full-color outdoor photograph of a small red wooden fishing boat moored at a stone quay in the early morning, soft
+overcast light, eye-level view from the quay. In the foreground, coiled ropes and a blue plastic crate sit on the wet
+stones. The boat has a white cabin with a round window and a faded number painted on its bow. In the background, a row
+of pale houses with grey slate roofs lines the harbour under a pale grey sky.
+```
+
+- In an edit caption, the images are named `<ref_image_0>`, `<ref_image_1>`, ... in order (the source image first).
+- Layout is text in the caption: tag elements with `<id>` in the prose and follow the prose with a JSON list
+  `[{"id": ..., "bbox": [top, left, bottom, right], "desc": ...}]` on a 0 to 1000 grid. There is no separate layout
+  option.
+- Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language model write the caption
+  from a short prompt, with the system prompt Black Forest Labs publishes for the purpose (see
+  [AbstractCore integration](reference/abstractcore-integration.md#prompt-enhancement-enhance_prompt)). The CLI and
+  the backends encode exactly the text they are given.
+
+### LoRA adapters
+
+Both engines apply plain LoRA adapters to the FLUX.3 transformer, on the distilled and the base model, for
+text-to-image and for edits. They take the shared adapter options: repeated `--lora` (a local `.safetensors` file, a
+Hugging Face repository id, or `repo:file.safetensors`) with `--lora-scale` in the same order, or
+`lora_adapters=[LoRAAdapterSpec(...)]` in Python. Several adapters stack, each with its own scale.
+
+```bash
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+abstractvision i2i --provider diffusers --model black-forest-labs/flux-3-image-klein --image ./photo.png --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --lora ./adapters/ink-outline.safetensors --lora-scale 0.5 "$(cat edit_caption.txt)" --open
+```
+
+- **Key layouts.** Two layouts are read: Diffusers / PEFT names, such as
+  `transformer.mode_blocks.image.0.attn.to_q.lora_A.weight`, and Black Forest Labs / ai-toolkit / ComfyUI names, such
+  as `diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight`, or `lora_down.weight` / `lora_up.weight`
+  with an optional per-layer `.alpha`. At most one wrapper prefix (`base_model.model.model.`, `base_model.model.`,
+  `lora_unet.`, `lora_transformer.`) and then one component prefix (`transformer.`, `diffusion_model.`) are removed.
+  Every key must match one layer of the transformer, with a down and an up matrix of the layer's shape, in F16, BF16
+  or F32.
+- **Scale and alpha.** Each layer's weight changes by `scale * (alpha / rank) * up @ down`, where `scale` is the
+  request's (`--lora-scale`, 1.0 by default) and `rank` is the rank of the layer's matrices. A file with per-layer
+  `.alpha` tensors takes each layer's alpha from its own tensor (a layer without one uses a factor of 1) and reads
+  nothing else. A file without them takes `lora_alpha` from the PEFT configuration Diffusers saves in its metadata
+  (`lora_adapter_metadata`), with one rank for every layer; without `lora_alpha` the factor is 1.
+- **Refused files.** A file the model cannot take as a plain LoRA is refused with
+  `CapabilityNotSupportedError(field="lora_adapters")` and a message that names the file and the reason: a few-step
+  adapter that brings its own output heads and schedule; a distillation extract (use the distilled model
+  `flux3-image-klein` instead); LoKr and DoRA adapters; the flat kohya layout (`lora_unet_*` names: re-export with
+  dotted names); an adapter for the target-timestep embedder on the base model, which has none (run it on
+  `flux3-image-klein`); a PEFT configuration that sets `alpha_pattern`, `rank_pattern`, `use_rslora` or `use_dora`;
+  keys that match no layer, an incomplete pair, a shape that does not fit, and F64 tensors. A refused file changes no
+  weight.
+- **On MLX-Gen**, the adapters go to the engine with the model, which checks them when it loads; a different adapter
+  set, or a different scale, loads the model again.
+- **On the Diffusers backend**, AbstractVision merges the adapters into the transformer weights with its own code
+  (PEFT is not used) and reads `.safetensors` files only. When the snapshot is on disk, every file is checked before
+  the pipeline loads; otherwise it is checked before any weight changes. An adapter given by repository id is read
+  from the Hugging Face cache unless downloads are allowed (`ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1`). A
+  `--lora-target-role` other than `transformer` is refused. The same adapter set again does no work. A different
+  set, a different scale, or a request without adapters first puts back the original weights of every layer the
+  previous set changed, read again from the snapshot's transformer files, so the cost of a change grows with the
+  number of layers the adapters touch.
+
+### What FLUX.3 does not take
+
+Each of these is refused by name before any weights load, on both engines: a guidance scale other than 1.0 or a
+negative prompt on the distilled model, more than 10 images, a mask, `image_strength` (`--strength`), outpaint and
+reframe. MLX-Gen also refuses, before anything loads, a width or height that is not a multiple of 16
+(except an edit of one image at that image's own size), a guidance scale below 1.0 on the base model, and
+`extra["scheduler"]`. The Diffusers backend rounds a text-to-image size up to a multiple of 16, refuses an edit size
+off the grid that is not the source's own, and refuses a base-model guidance below 1.0 when the run starts. On the
+base model, a negative prompt with guidance 1.0 has no effect (no unconditional pass runs) and is refused when the
+run starts, on both engines. FLUX.3 Video and the full FLUX.3 Image model are not
+part of the open release, and nothing in FLUX.3 Image Klein produces audio.
 
 ---
 

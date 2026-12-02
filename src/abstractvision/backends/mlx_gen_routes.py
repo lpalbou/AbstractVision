@@ -22,7 +22,7 @@ LATENT_IMAGE_TO_IMAGE_MODE = "latent-img2img"
 
 # Families whose every image_to_image request is routed by the planner. Any other family is routed
 # only when a request sets an option that `selects_route`.
-PLANNED_IMAGE_TO_IMAGE_FAMILIES: FrozenSet[str] = frozenset({"flux2", "z-image", "qwen"})
+PLANNED_IMAGE_TO_IMAGE_FAMILIES: FrozenSet[str] = frozenset({"flux2", "flux3", "z-image", "qwen"})
 
 
 @dataclass(frozen=True)
@@ -122,6 +122,9 @@ IMAGE_ROUTES: Dict[str, ImageRoute] = {
     "flux2.reframe": ImageRoute(  # Flux2KleinEdit
         variant="flux2-edit", call="reframe", keeps_request_guidance=True
     ),
+    # Flux3Klein: one instance for text-to-image and edits; the canvas follows the first picture.
+    "flux3.edit": ImageRoute(variant="default", call="edit", keeps_request_guidance=True),
+    "flux3.multi-reference": ImageRoute(variant="default", call="edit", keeps_request_guidance=True),
     "ernie-image.latent": ImageRoute(variant="default", call="latent"),  # ErnieImageTurbo
     "qwen.latent": ImageRoute(variant="default", call="latent"),  # QwenImage
     "qwen.edit": ImageRoute(variant="default", call="edit"),  # QwenImageEdit

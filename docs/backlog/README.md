@@ -32,8 +32,8 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 ### Current inventory
 
 - Planned: 6 items
-- Proposed: 0 items
-- Completed: 25 items
+- Proposed: 22 items
+- Completed: 27 items
 - Deprecated: 2 items
 
 ### Current planned items
@@ -44,6 +44,35 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 - `docs/backlog/planned/029_loaded_model_records_follow_backend_truth.md`
 - `docs/backlog/planned/030_gpu_parity_with_mlx_gen.md`
 - `docs/backlog/planned/0025_cloud_image_models_and_aliases_in_the_model_registry.md`
+
+### Current proposed items
+
+- `docs/backlog/proposed/031_t2i_default_provider_is_remote_while_download_default_is_local_8bit.md`
+- `docs/backlog/proposed/033_flux3_captions_on_every_path.md`
+- `docs/backlog/proposed/034_flux3_layout_boxes_as_an_input.md`
+- `docs/backlog/proposed/035_torch_dependency_floors_for_flux3.md`
+- `docs/backlog/proposed/036_flux3_torch_route_validation_on_cuda.md`
+- `docs/backlog/proposed/037_flux3_on_nvidia_cards_under_16_gb.md`
+- `docs/backlog/proposed/038_flux3_video_through_the_bfl_api.md`
+- `docs/backlog/proposed/039_abstractcore_local_vision_catalog_for_shared_repositories.md`
+- `docs/backlog/proposed/040_bare_repository_id_over_abstractcore_http.md`
+- `docs/backlog/proposed/041_cancellation_during_vendor_diffusers_runs.md`
+- `docs/backlog/proposed/042_release_order_mlx_gen_before_abstractvision.md`
+- `docs/backlog/proposed/043_own_pipeline_seam_in_the_diffusers_backend.md`
+- `docs/backlog/proposed/044_flux3_names_and_defaults_in_one_place.md`
+- `docs/backlog/proposed/045_flux3_base_negative_prompt_at_guidance_one.md`
+- `docs/backlog/proposed/046_flux3_own_size_edits_above_4_megapixels.md`
+- `docs/backlog/proposed/047_row_based_lora_refusal_for_bonsai_and_fibo_text.md`
+- `docs/backlog/proposed/048_playground_mlx_gen_prefix.md`
+- `docs/backlog/proposed/049_flux3_torch_route_on_its_declared_minimum_versions.md`
+- `docs/backlog/proposed/050_package_agent_skill.md`
+- `docs/backlog/proposed/052_vendor_diffusers_lora_deltas_survive_a_change_of_set.md`
+- `docs/backlog/proposed/053_capability_asset_override_variables_are_never_read.md`
+- `docs/backlog/proposed/054_flux3_torch_scale_change_without_a_snapshot_read.md`
+
+### Latest completed item
+
+- `docs/backlog/completed/051_flux3_lora_adapters_and_exact_package_ids.md`
 
 ---
 

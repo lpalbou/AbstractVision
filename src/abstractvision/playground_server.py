@@ -22,10 +22,12 @@ from urllib.parse import parse_qs, urlparse
 from .errors import AbstractVisionError
 from .model_capabilities import VisionModelCapabilitiesRegistry
 from .model_cache import (
+    SnapshotRequirement,
     cached_hf_model_sources,
     default_legacy_model_root,
     framework_hf_cache_roots,
     incomplete_hf_model_sources,
+    is_diffusers_snapshot,
 )
 from .model_downloads import catalog_target_scope, local_model_profile, model_presets, resolve_sdcpp_model_selection
 from .types import GeneratedAsset, ImageEditRequest, ImageGenerationRequest, VideoGenerationRequest
@@ -194,7 +196,7 @@ def _cached_hf_model_sources(
     model_id: str,
     *,
     cache_dir: Optional[str] = None,
-    required_files: Optional[Tuple[str, ...]] = None,
+    required_files: Optional[Tuple[SnapshotRequirement, ...]] = None,
     require_weight_files: bool = False,
 ) -> List[str]:
     return cached_hf_model_sources(
@@ -206,13 +208,13 @@ def _cached_hf_model_sources(
     )
 
 
-def _preset_cache_requirements(*, target: str, engine: str) -> tuple[Tuple[str, ...], bool]:
+def _preset_cache_requirements(*, target: str, engine: str) -> tuple[Tuple[SnapshotRequirement, ...], bool]:
     t = str(target or "").strip().lower()
     e = str(engine or "").strip().lower()
     if t in {"mlx", "gguf", "fp8", "hf-snapshot"}:
         return tuple(), True
     if t == "diffusers" or e == "diffusers":
-        return ("model_index.json",), True
+        return (is_diffusers_snapshot,), True
     if e in {"mflux", "stable-diffusion.cpp", "diffusers-component", "transformers"}:
         return tuple(), True
     return tuple(), False
@@ -699,7 +701,7 @@ class PlaygroundState:
                     base_cached_in = _cached_hf_model_sources(
                         model_id,
                         cache_dir=self.config.diffusers_cache_dir,
-                        required_files=("model_index.json",),
+                        required_files=(is_diffusers_snapshot,),
                         require_weight_files=True,
                     )
                 fully_cached = bool(cached_in) and (
@@ -804,7 +806,7 @@ class PlaygroundState:
                 cached_in = _cached_hf_model_sources(
                     configured,
                     cache_dir=self.config.diffusers_cache_dir,
-                    required_files=("model_index.json",),
+                    required_files=(is_diffusers_snapshot,),
                     require_weight_files=True,
                 )
                 if not cached_in and allow_diffusers_download:

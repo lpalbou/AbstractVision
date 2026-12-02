@@ -26,8 +26,8 @@ Current behavior:
 - OpenAI model ids are configured, not discovered dynamically. Providers may expose an OpenAI-compatible `GET /models` catalog; AbstractVision exposes it through `abstractvision provider-models`, `VisionManager.list_provider_models(...)`, and the plugin method `llm.vision.list_provider_models(...)`, but the plugin does not call it automatically or use it to select a model. The static plugin default is `gpt-image-1`; set `OPENAI_IMAGE_MODEL_ID`, `OPENAI_IMAGE_MODEL`, `ABSTRACTVISION_MODEL_ID`, or `vision_model_id` for newer provider models.
 - Compatible HTTP: set `OPENAI_BASE_URL` to a local/remote compatible `/v1` server. Set `ABSTRACTVISION_BACKEND=openai-compatible` when you want to force compatible-endpoint semantics.
 - Legacy `abstractvision:openai-compatible`: keeps compatible-endpoint defaults when that backend id is selected directly.
-- Local Diffusers: install `abstractvision[diffusers]`, then set `ABSTRACTVISION_BACKEND=diffusers` with `runwayml/stable-diffusion-v1-5` or another supported Diffusers model. It is cache-only/offline unless `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1` is set. Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local plugin surfaces.
-- Local MLX-Gen (Apple-first): install `abstractvision[mlx-gen]` (or `abstractvision[all-apple]`), then set `ABSTRACTVISION_BACKEND=mlx-gen`. The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Download exact model repos such as `abstractvision download AbstractFramework/flux.2-klein-4b-4bit --provider mlx-gen`, `abstractvision download AbstractFramework/ernie-image-turbo-8bit --provider mlx-gen`, `abstractvision download briaai/FIBO --provider mlx-gen`, `abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen`, `abstractvision download AbstractFramework/seedvr2-3b-8bit --provider mlx-gen`, `abstractvision download AbstractFramework/seedvr2-7b-8bit --provider mlx-gen`, `abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen`, `abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen`, or `abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen` (stored in the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is only a legacy import root). Use routed exact model ids such as `mlx-gen/AbstractFramework/flux.2-klein-4b-4bit`, `mlx-gen/prism-ml/bonsai-image-ternary-4B-mlx-2bit`, `mlx-gen/AbstractFramework/seedvr2-3b-8bit`, `mlx-gen/AbstractFramework/seedvr2-7b-8bit`, `mlx-gen/AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`, or `mlx-gen/AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`. q4 repos are the memory-efficient default recommendation for most generation/edit models; SeedVR2 defaults to canonical q8 packages and offers q4 packages for tighter memory. Bonsai ternary is already pre-packed at 2-bit and is selected by its exact repo id. Legacy `mflux` provider values remain accepted as aliases.
+- Local Diffusers: install `abstractvision[diffusers]`, then set `ABSTRACTVISION_BACKEND=diffusers` with `runwayml/stable-diffusion-v1-5` or another supported Diffusers model (FLUX.3 Image Klein also needs `diffusers>=0.42.0` and `transformers>=4.57.0`; see [FLUX.3 Image Klein](#flux3-image-klein-which-engine-runs-a-repository-id)). It is cache-only/offline unless `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1` is set. Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local plugin surfaces.
+- Local MLX-Gen (Apple-first): install `abstractvision[mlx-gen]` (or `abstractvision[all-apple]`), then set `ABSTRACTVISION_BACKEND=mlx-gen`. The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Download exact model repos such as `abstractvision download AbstractFramework/flux.2-klein-4b-4bit --provider mlx-gen`, `abstractvision download AbstractFramework/ernie-image-turbo-8bit --provider mlx-gen`, `abstractvision download briaai/FIBO --provider mlx-gen`, `abstractvision download prism-ml/bonsai-image-ternary-4B-mlx-2bit --provider mlx-gen`, `abstractvision download black-forest-labs/flux-3-image-klein --provider mlx-gen` (gated), `abstractvision download AbstractFramework/seedvr2-3b-8bit --provider mlx-gen`, `abstractvision download AbstractFramework/seedvr2-7b-8bit --provider mlx-gen`, `abstractvision download Wan-AI/Wan2.2-TI2V-5B-Diffusers --provider mlx-gen`, `abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit --provider mlx-gen`, or `abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --provider mlx-gen` (stored in the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is only a legacy import root). Use routed exact model ids such as `mlx-gen/AbstractFramework/flux.2-klein-4b-4bit`, `mlx-gen/prism-ml/bonsai-image-ternary-4B-mlx-2bit`, `mlx-gen/black-forest-labs/flux-3-image-klein`, `mlx-gen/AbstractFramework/seedvr2-3b-8bit`, `mlx-gen/AbstractFramework/seedvr2-7b-8bit`, `mlx-gen/AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`, or `mlx-gen/AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`. q4 repos are the memory-efficient default recommendation for most generation/edit models; SeedVR2 defaults to canonical q8 packages and offers q4 packages for tighter memory. Bonsai ternary is already pre-packed at 2-bit and is selected by its exact repo id. Legacy `mflux` provider values remain accepted as aliases.
 - stable-diffusion.cpp: set `ABSTRACTVISION_BACKEND=sdcpp` and configure either a model path or a curated model key such as `flux2-klein-base-4b`. Use an external `sd-cli`, or install `abstractvision[sdcpp]` for the python binding fallback.
 - The plugin reads AbstractCore owner config keys when present, then falls back to `ABSTRACTVISION_*` env vars.
 - Gateway/Core should pass process-level config or `owner.config` and report readiness; they should not mutate AbstractVision environment variables per request.
@@ -349,6 +349,83 @@ export OPENAI_BASE_URL=http://localhost:8000/v1
 # No model id: each request runs the server's default for its task. To name one, use the id the
 # server routes, its `routed_model` in GET /v1/vision/models (for example mlx-gen/<repo>).
 ```
+
+### FLUX.3 Image Klein: which engine runs a repository id
+
+`black-forest-labs/flux-3-image-klein` and `black-forest-labs/flux-3-image-klein-base` are each listed for two
+engines on the same repository (see [Backends](backends.md)). A per-call `model` decides the engine this way:
+
+- `model="mlx-gen/black-forest-labs/flux-3-image-klein"` (or `provider="mlx-gen"`) always runs MLX-Gen, and
+  `model="diffusers/black-forest-labs/flux-3-image-klein"` (also `huggingface/`, `hf/`, or `provider="diffusers"`)
+  always runs the Diffusers backend's FLUX.3 pipeline.
+- A bare name with no provider, whether the repository id in any letter case or the catalog key
+  (`flux3-image-klein`, `flux3-image-klein-base`), binds to MLX-Gen when the MLX-Gen runtime is installed (macOS or
+  Linux, with mlx-gen and MLX installed) and the repository is in the Hugging Face cache. Otherwise (the runtime
+  missing, the weights not cached, or Windows) it binds to the Diffusers backend under the repository id as the
+  catalog spells it (`black-forest-labs/flux-3-image-klein`). The same rule applies to every repository the catalog
+  lists for both engines (also `Wan-AI/Wan2.2-TI2V-5B-Diffusers`); a repository only MLX-Gen serves (an
+  `AbstractFramework/...` package) binds to MLX-Gen.
+- The distilled model's AbstractFramework packages (`AbstractFramework/flux-3-image-klein-8bit`, the recommended
+  one; `-4bit`, a mixed-width package; `-bf16`) bind to MLX-Gen. With the runtime installed and one of them cached,
+  the key `flux3-image-klein` binds to MLX-Gen too, where it names several packages and is refused as ambiguous:
+  pass the package id.
+
+AbstractCore's HTTP server routes a bare Hugging Face id to the Diffusers backend; on a Mac, send
+`mlx-gen/black-forest-labs/flux-3-image-klein` there to run MLX-Gen.
+
+### Prompt enhancement (`enhance_prompt`)
+
+FLUX.3 Image Klein is trained on full scene captions: medium and style, scene, lighting, camera, then each subject
+with its colours, materials and position. A short prompt sent as typed gives generic images. `enhance_prompt=True`
+on `t2i` or `t2i_batch` has the AbstractCore host's own language model write that caption first:
+
+```python
+png = llm.vision.t2i(
+    "a fishing boat at a stone quay in the early morning",
+    model="mlx-gen/black-forest-labs/flux-3-image-klein",
+    enhance_prompt=True,
+    seed=7,
+)
+```
+
+What it does:
+
+- The caption writer is the `vision_host_text_service` object in the owner's config (anything with a
+  `generate_text` method) when there is one, else the text service the AbstractCore host exposes to capability
+  plugins (`capability_host_context.text`), which answers with the model `llm` was created with.
+- The system prompt is the text-to-image prompt Black Forest Labs publishes with its prompt upsampler
+  (`black-forest-labs/flux-3-image-klein-pup`, Apache-2.0), packaged in
+  [`assets/prompt_enhancement_profiles.json`](../../src/abstractvision/assets/prompt_enhancement_profiles.json) with
+  its decoding settings: temperature 0, up to 3584 output tokens, no thinking. The caller's prompt is the user
+  message.
+- The bound backend checks the request first (as it checks every request, without loading anything), so a request
+  it refuses, such as a `guidance_scale` on the distilled model, raises that error and costs no text call.
+- The caption is written before the image backend is activated, so the language model's call ends before the image
+  model loads. The image is generated from the caption; with `t2i_batch`, one caption serves every image.
+- A `<think>...</think>` block the host model leaves in its answer is removed from the caption.
+- When the result is stored as an artifact (`artifact_store=...`), its tags record the typed prompt as
+  `original_prompt` and `enhance_prompt: "true"`.
+- The switch is read from the keyword or from `extra["enhance_prompt"]` (the keyword wins). It takes a boolean or the
+  words `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`; anything else is refused.
+
+Where it is refused, always with `CapabilityNotSupportedError(field="enhance_prompt", supported=(False,))` and
+before the image model loads:
+
+- a model without a caption profile. The profile covers every name that identifies a FLUX.3 Image Klein
+  checkpoint: the repository ids `black-forest-labs/flux-3-image-klein` and `-base`, the keys and aliases
+  (`flux3-image-klein`, `flux3-klein`, `flux-3-image-klein` and their `-base` forms), a mirror or package whose name
+  contains one of them (such as `unsloth/flux-3-image-klein` or an `-8bit` / `-4bit` package), a local folder so
+  named, and a Hugging Face cache path of such a repository;
+- an owner with no host text service;
+- a host that returns an empty caption (an answer that is only a reasoning block counts as empty), or the prompt
+  unchanged (a host with no language model behind the call);
+- every facade method other than `t2i` and `t2i_batch`: `i2i`, `i2i_batch`, `t2v`, `t2v_batch`, `i2v`, `i2v_batch`,
+  `v2v`, `upscale_image` / `image_upscale`, `upscale_video` and `multi_view_image` / `generate_angles` refuse a true
+  value and drop a false one, so no backend receives the switch. The caption of an edit has to see the source and
+  reference images, and the host text service takes text only: write the edit caption in full;
+- every path that does not go through the plugin facade in-process: a backend has no caption writer, so the CLI, the
+  playground, `VisionManager`, and an HTTP server that builds AbstractVision backends itself (AbstractCore's server
+  among them) refuse a request that carries `enhance_prompt` as true instead of ignoring it.
 
 ### Provider Catalog Discovery
 

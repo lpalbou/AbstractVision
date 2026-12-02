@@ -37,6 +37,15 @@ class TestModelDownloads(unittest.TestCase):
             find_model_preset("qwen-image", target="mlx", engine="mlx-gen", require_8bit=True).repo_id,
             "AbstractFramework/qwen-image-2512-4bit",
         )
+        for key, recommended in (
+            ("minimax-h3", "AbstractFramework/minimax-h3-8bit"),
+            ("flux3-image-klein", "AbstractFramework/flux-3-image-klein-8bit"),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(
+                    find_model_preset(key, target="mlx", engine="mlx-gen", require_8bit=True).repo_id,
+                    recommended,
+                )
         with self.assertRaisesRegex(ValueError, "names several MLX-Gen packages and the catalog recommends none"):
             find_model_preset("flux2-klein-4b", target="mlx", engine="mlx-gen", require_8bit=True)
 
@@ -72,6 +81,8 @@ class TestModelDownloads(unittest.TestCase):
             "AbstractFramework/seedvr2-3b-4bit",
             "AbstractFramework/seedvr2-7b-8bit",
             "AbstractFramework/seedvr2-7b-4bit",
+            "AbstractFramework/flux-3-image-klein-4bit",
+            "AbstractFramework/flux-3-image-klein-8bit",
         }
         repos = {
             preset.repo_id

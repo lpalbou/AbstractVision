@@ -32,7 +32,7 @@ All assets referenced here were generated through AbstractVision with
   local Qwen and Wan Lightning work, q8 is the preferred prepared route when
   memory allows; q4 remains available for tighter memory budgets.
 - The current AbstractVision MLX runtime floor is
-  `mlx-gen>=0.40.4,<0.41.0`, with `mlx>=0.32.4` on macOS.
+  `mlx-gen>=0.41.1,<0.42.0`, with `mlx>=0.32.4` on macOS.
 
 MLX-Gen is validated on Apple Silicon, and the proof assets on this page are
 Apple validations. The explicit `mlx-gen` extra also installs on Linux (upstream
@@ -97,6 +97,19 @@ runtime capability. A structured control image (`--control-image`) runs on
 `AbstractFramework/qwen-image-8bit` only and is refused on every other model.
 
 ## Shared adapter contract
+
+The contract applies to every MLX-Gen model whose routes take adapters. FLUX.3 Image Klein takes plain LoRA
+adapters on its text, edit and multi-reference routes, on the distilled model's AbstractFramework packages
+(`AbstractFramework/flux-3-image-klein-8bit`, which `abstractvision download flux3-image-klein` fetches; `-4bit`, a
+mixed-width package with a 6-bit transformer and a 4-bit text encoder; `-bf16`) and on the official repositories
+alike. Name a package by its id: on MLX-Gen the key `flux3-image-klein` names several packages and is refused as
+ambiguous. The key layouts it reads and the files it refuses are in
+[Getting started](getting-started.md#lora-adapters).
+
+```bash
+abstractvision download flux3-image-klein
+abstractvision t2i --provider mlx-gen --model AbstractFramework/flux-3-image-klein-8bit --lora ./adapters/watercolor.safetensors --lora-scale 0.8 --seed 7 "$(cat caption.txt)" --open
+```
 
 In Python, use the typed request surface:
 

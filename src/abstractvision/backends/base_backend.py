@@ -27,6 +27,7 @@ from ..types import (
     resolve_memory_mode_with_source,
 )
 from ..errors import CapabilityNotSupportedError, GenerationCancelledError
+from ..prompt_enhancement import ENHANCE_PROMPT_FIELD, PromptEnhancer
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +178,8 @@ class VisionBackend(ABC):
         the request named it; a mode from $ABSTRACTVISION_MEMORY_MODE (one value for every
         backend of the process) runs as the lowest-memory listed mode that is not below it. A
         typed option the backend does not list, or a listed one the request type does not carry,
-        is refused the same way.
+        is refused the same way, and so is a true `extra["enhance_prompt"]`: no backend writes
+        captions.
         """
         return self._resolve_request_options(
             request,
@@ -198,6 +200,15 @@ class VisionBackend(ABC):
         the request runs on, when a backend answers per model (a remote's entry for the model sent)."""
         raw_extra = getattr(request, "extra", None)
         extra = dict(raw_extra) if isinstance(raw_extra, Mapping) else {}
+        if PromptEnhancer.requested(extra.get(ENHANCE_PROMPT_FIELD)):
+            raise CapabilityNotSupportedError(
+                f"{type(self).__name__} has no caption writer: enhance_prompt is applied by the "
+                "AbstractCore plugin facade (t2i and t2i_batch), whose host text model writes the "
+                "caption before a request reaches a backend. Send the prompt written in full, without "
+                "enhance_prompt, or call t2i through that facade.",
+                field=ENHANCE_PROMPT_FIELD,
+                supported=(False,),
+            )
         options = {}
         for name in REQUEST_OPTION_FIELDS:
             typed = getattr(request, name, None)
