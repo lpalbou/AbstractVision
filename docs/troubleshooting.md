@@ -39,12 +39,12 @@ unless you choose the matching extra.
 ### Symptom
 
 - The first MLX-Gen model load raises `OptionalDependencyMissingError`: `The MLX-Gen backend needs
-  mlx-gen>=0.41.0,<0.42.0; mlx-gen <version> is installed` or `The MLX-Gen backend needs mlx>=0.32.4 on
+  mlx-gen>=0.41.1,<0.42.0; mlx-gen <version> is installed` or `The MLX-Gen backend needs mlx>=0.32.4 on
   macOS; mlx <version> is installed`.
 
 ### Likely cause
 
-This release calls mlx-gen 0.41.x (0.41.0 is the first release with FLUX.3 Image Klein), and on macOS needs MLX
+This release calls mlx-gen 0.41.x from 0.41.1 (0.41.0 is the first release with FLUX.3 Image Klein), and on macOS needs MLX
 0.32.4 or later: MLX 0.31.0 to 0.32.3 can end
 the process with a Metal "invalid resource" error during a MiniMax-H3 decode when the MLX cache is small.
 `pip install -U abstractvision` without the extra upgrades AbstractVision and keeps the mlx-gen and MLX
@@ -53,7 +53,7 @@ already installed, so the backend checks both before it loads a model.
 ### Fix
 
 - `pip install -U "abstractvision[mlx-gen]"` (or the profile you installed, such as `abstractvision[apple]`):
-  it installs `mlx-gen>=0.41.0,<0.42.0` and, on macOS, `mlx>=0.32.4`.
+  it installs `mlx-gen>=0.41.1,<0.42.0` and, on macOS, `mlx>=0.32.4`.
 - With the one-line installer, run the same line again.
 
 ### Verify

@@ -41,7 +41,7 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon (the distilled model from the gated `AbstractFramework/flux-3-image-klein-8bit`, `-4bit` and `-bf16` packages) and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; a model id that names a precision (such as `minimax-h3-bf16`) runs exactly that package; the MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
+- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon (the distilled model from the gated `AbstractFramework/flux-3-image-klein-8bit`, `-4bit` and `-bf16` packages) and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; a model id that names a precision (such as `minimax-h3-bf16`) runs exactly that package; the MLX-Gen backend requires `mlx-gen>=0.41.1,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
 - Local MLX-Gen supports `text_to_image` for curated FLUX.2, FLUX.3 Image Klein, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
@@ -87,7 +87,7 @@ pip install "abstractvision[apple]"   # Apple Silicon
 pip install "abstractvision[gpu]"     # NVIDIA / Linux
 ```
 
-The MLX-Gen extras (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) install `mlx-gen>=0.41.0,<0.42.0` and,
+The MLX-Gen extras (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) install `mlx-gen>=0.41.1,<0.42.0` and,
 on macOS, `mlx>=0.32.4`. Upgrade with the extra (`pip install -U "abstractvision[apple]"`): an upgrade without it
 keeps the installed mlx-gen and MLX, and the MLX-Gen backend then refuses them at the first model load
 ([Troubleshooting](docs/troubleshooting.md#mlx-gen-refuses-the-installed-mlx-gen-or-mlx-version)).
@@ -307,7 +307,7 @@ may also use the outputs commercially, with content filtering or review before
 release and AI disclosure where the law requires it. `abstractvision show-model`
 prints the full summary.
 
-On Apple silicon MLX-Gen runs it (`mlx-gen>=0.41.0`); on other hosts the
+On Apple silicon MLX-Gen runs it (`mlx-gen>=0.41.1`); on other hosts the
 Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which
 needs `diffusers>=0.42.0` and `transformers>=4.57.0`.
 

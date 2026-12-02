@@ -1,4 +1,4 @@
-## Task 042: Release order: MLX-Gen 0.41.0 before AbstractVision 0.3.40
+## Task 042: Release order: MLX-Gen 0.41.1 before AbstractVision 0.3.40
 
 **Date**: 2026-11-30  
 **Status**: Proposed  
@@ -18,8 +18,8 @@
 
 ## Context / problem
 
-AbstractVision 0.3.40 requires `mlx-gen>=0.41.0,<0.42.0` in every extra that installs MLX-Gen. An AbstractVision
-release published before mlx-gen 0.41.0 is on PyPI cannot be installed with those extras. The one-line installer
+AbstractVision 0.3.40 requires `mlx-gen>=0.41.1,<0.42.0` in every extra that installs MLX-Gen. An AbstractVision
+release published before mlx-gen 0.41.1 is on PyPI cannot be installed with those extras. The one-line installer
 installs a default AbstractVision version (`AVIS_PIN_DEFAULT` in `scripts/install.sh`, `$AvisPinDefault` in
 `scripts/install.ps1`), which a test keeps equal to the package version; installer users of the AbstractFramework
 distribution receive a new AbstractVision through a root release, which pins AbstractVision exactly.
@@ -34,7 +34,7 @@ distribution receive a new AbstractVision through a root release, which pins Abs
 
 ## Research, options, and references
 
-- **Order**: mlx-gen 0.41.0, then AbstractVision 0.3.40 (installer default pin at 0.3.40), then the root
+- **Order**: mlx-gen 0.41.1, then AbstractVision 0.3.40 (installer default pin at 0.3.40), then the root
   distribution that pins AbstractVision 0.3.40.
 
 ---
@@ -53,7 +53,7 @@ Not decided (release timing is open).
 
 ## Implementation plan
 
-- Release mlx-gen 0.41.0; check PyPI; release AbstractVision 0.3.40; check PyPI; raise the root distribution's pin.
+- Release mlx-gen 0.41.1; check PyPI; release AbstractVision 0.3.40; check PyPI; raise the root distribution's pin.
 
 ---
 

@@ -576,7 +576,7 @@ Combined with `image_strength` it raises `ValueError`.
 
 `black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) and
 `black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5, negative prompt) run on two engines from the
-same repository: MLX-Gen on Apple Silicon (`mlx-gen>=0.41.0`) and, elsewhere, the Diffusers backend on a pipeline
+same repository: MLX-Gen on Apple Silicon (`mlx-gen>=0.41.1`) and, elsewhere, the Diffusers backend on a pipeline
 of AbstractVision's own (`diffusers>=0.42.0`, `transformers>=4.57.0`). On MLX-Gen the distilled model also runs from
 the AbstractFramework packages `AbstractFramework/flux-3-image-klein-8bit` (recommended; what
 `abstractvision download flux3-image-klein` fetches), `-4bit` (a mixed-width package: 6-bit transformer, 4-bit text

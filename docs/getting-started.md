@@ -827,7 +827,7 @@ autoencoder and text-encoder folders; the single-file weights at the repository 
 
 ### Apple silicon (MLX-Gen)
 
-MLX-Gen runs FLUX.3 from `mlx-gen>=0.41.0` (installed by `abstractvision[mlx-gen]` and `abstractvision[apple]`). Name
+MLX-Gen runs FLUX.3 from `mlx-gen>=0.41.1` (installed by `abstractvision[mlx-gen]` and `abstractvision[apple]`). Name
 a package by its id: on MLX-Gen the key `flux3-image-klein` names several packages and is refused as ambiguous. Write
 the caption to a file and pass it as the prompt:
 
@@ -860,6 +860,13 @@ abstractvision i2i --provider mlx-gen --model AbstractFramework/flux-3-image-kle
   refused with the side that is off the grid as `field`.
 - On the base model, `--guidance-scale` takes 1.0 or more (1.0 runs without classifier-free guidance; a lower value
   is refused before anything loads). The distilled model refuses `--negative-prompt` before anything loads.
+- The distilled model runs 16 steps by default and is trained for 4 to 16. `--steps 8` takes about half the time:
+  scored blind against 16 steps by MLX-Gen on 14 prompts at four seeds, it stays close on every dimension, with its
+  largest gap on exact counts of objects. `--steps 4` is a draft setting. Peak memory is the same at every step count
+  (see [FLUX.3 Image Klein Comparison](https://github.com/lpalbou/mlx-gen/blob/main/docs/flux3-comparison.md#by-step-count)).
+- Give an edit another seed than the picture it edits when FLUX.3 generated that picture: with the same seed and
+  size the edit starts from the same noise and comes back almost unchanged. A request without `--seed` draws a
+  random one, which satisfies the rule.
 
 Measured by MLX-Gen 0.41.0 (`mlxgen generate`, the engine this backend runs in-process) on an Apple M5 Max with 128 GB
 and MLX 0.32.5, one process per run; the time is the whole process, model load included, and the memory is the peak

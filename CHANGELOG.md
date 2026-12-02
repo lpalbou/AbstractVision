@@ -1,13 +1,13 @@
 # Changelog
 
-## 0.3.40 - 2026-11-30
+## 0.3.40 - 2026-12-02
 
 This release adds Black Forest Labs' FLUX.3 Image Klein, distilled and base, for text-to-image and for edits with up
 to 10 images: on Apple silicon through MLX-Gen (the distilled model also from three AbstractFramework packages), and
 on other hosts through a PyTorch pipeline of AbstractVision's own in the Diffusers backend, with plain LoRA adapters
 on both. Through the AbstractCore plugin, `t2i(..., enhance_prompt=True)` has the host's language model write the
 full scene caption FLUX.3 expects. The
-MLX-Gen backend requires `mlx-gen>=0.41.0,<0.42.0` and, on macOS, MLX 0.32.4 or later. Requests on the other models
+MLX-Gen backend requires `mlx-gen>=0.41.1,<0.42.0` and, on macOS, MLX 0.32.4 or later. Requests on the other models
 run as in 0.3.39, except for the changes listed under Changed.
 
 ### New
@@ -110,17 +110,18 @@ run as in 0.3.39, except for the changes listed under Changed.
   paths. A request is refused with `CapabilityNotSupportedError(field="enhance_prompt")` before the image model
   loads when the model has no profile, the host has no text service, or the host returns an empty caption (or only
   reasoning) or the prompt unchanged.
-- **MLX-Gen 0.41.0.** Every extra that installs MLX-Gen (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) requires
-  `mlx-gen>=0.41.0,<0.42.0` (0.3.39 required `>=0.40.4,<0.41.0`) and, on macOS, `mlx>=0.32.4` as before. 0.41.0 is
-  the first mlx-gen release with FLUX.3. Upgrade with `pip install -U "abstractvision[mlx-gen]"`. The calls
+- **MLX-Gen 0.41.1.** Every extra that installs MLX-Gen (`mlx-gen`, `mflux`, `apple`, `all`, `all-apple`) requires
+  `mlx-gen>=0.41.1,<0.42.0` (0.3.39 required `>=0.40.4,<0.41.0`) and, on macOS, `mlx>=0.32.4` as before. 0.41.0 is
+  the first mlx-gen release with FLUX.3; 0.41.1 documents its step counts and its comparison with other image
+  models. Upgrade with `pip install -U "abstractvision[mlx-gen]"`. The calls
   AbstractVision makes for the other families are unchanged.
 
 ### Changed
 
 Against 0.3.39 (the entries are numbered so that others can refer to them):
 
-1. With mlx-gen 0.40.x installed, every MLX-Gen request raises `OptionalDependencyMissingError` naming
-   `mlx-gen>=0.41.0,<0.42.0`, as any version outside the pins already did.
+1. With mlx-gen 0.40.x or 0.41.0 installed, every MLX-Gen request raises `OptionalDependencyMissingError` naming
+   `mlx-gen>=0.41.1,<0.42.0`, as any version outside the pins already did.
 2. Every built-in backend refuses a request whose `extra["enhance_prompt"]` is true, with
    `CapabilityNotSupportedError(field="enhance_prompt", supported=(False,))`, before anything loads: no backend writes
    captions, so the CLI, the playground and `VisionManager` refuse it too. 0.3.39 passed the key on like any other

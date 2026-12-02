@@ -414,9 +414,9 @@ class TestFlux3ModelTable(unittest.TestCase):
         from abstractvision.backends import mflux, wan_vae_tiling
 
         self.assertEqual(
-            (mflux.MLX_GEN_VERSION_FLOOR, mflux.MLX_GEN_VERSION_CEILING), ("0.41.0", "0.42.0")
+            (mflux.MLX_GEN_VERSION_FLOOR, mflux.MLX_GEN_VERSION_CEILING), ("0.41.1", "0.42.0")
         )
-        self.assertIn("``mlx-gen>=0.41.0,<0.42.0``", wan_vae_tiling.__doc__)
+        self.assertIn("``mlx-gen>=0.41.1,<0.42.0``", wan_vae_tiling.__doc__)
 
 
 class TestFlux3TextToImage(Flux3Case):

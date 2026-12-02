@@ -11,7 +11,7 @@
 - Catalog Black Forest Labs' two open FLUX.3 Image Klein checkpoints, `black-forest-labs/flux-3-image-klein`
   (step-distilled flow map) and `black-forest-labs/flux-3-image-klein-base` (undistilled), for `text_to_image` and
   `image_to_image` with up to 10 images.
-- Run them on Apple silicon through MLX-Gen (`mlx-gen>=0.41.0,<0.42.0`, the first release with the `flux3` family).
+- Run them on Apple silicon through MLX-Gen (`mlx-gen>=0.41.1,<0.42.0`, the first release with the `flux3` family).
 - Run them on PyTorch hosts through the Diffusers backend, on a pipeline that AbstractVision owns.
 - Let an AbstractCore host write the full scene caption the model is trained on (`enhance_prompt`).
 
