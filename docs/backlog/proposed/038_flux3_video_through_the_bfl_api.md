@@ -40,7 +40,7 @@ they are served by Black Forest Labs' API only. AbstractVision has no backend fo
 
 ## Decision
 
-Not decided (cost and key handling are owner choices).
+Not decided (the choice turns on cost and key handling).
 
 ---
 

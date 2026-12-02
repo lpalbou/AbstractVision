@@ -31,7 +31,7 @@ for a repository both engines serve (FLUX.3 Image Klein). No skill exists.
 ## Constraints
 
 - Every fact in the skill is also in the docs; every snippet is run at the safest tier available (no paid calls, no
-  real-weights runs without the owner's go-ahead).
+  real-weights runs without explicit approval).
 - The skill changes in the same change as the CLI, API or docs it describes.
 
 ---

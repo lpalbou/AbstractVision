@@ -171,13 +171,14 @@ class TestSourceRepositoryIds(RouteCase):
 
 class TestFlux3SourceIds(RouteCase):
     """The FLUX.3 source keeps its own MLX-Gen row beside the catalog's packages, so it is never ambiguous
-    (as MiniMax-H3); the key names the two quantized packages."""
+    (as MiniMax-H3); the key names every package, the bfloat16 one included."""
 
     SOURCES = (FLUX3_SOURCES[0],)
     AMBIGUOUS_KEYS = {
         "flux3-image-klein": (
             "AbstractFramework/flux-3-image-klein-4bit",
             "AbstractFramework/flux-3-image-klein-8bit",
+            "AbstractFramework/flux-3-image-klein-bf16",
         ),
     }
     WITHOUT_PACKAGES = {"flux3-image-klein-base": FLUX3_SOURCES[1]}
@@ -206,7 +207,7 @@ class TestFlux3SourceIds(RouteCase):
                 resolution = self.backend(repo_id)._resolve()
                 self.assertEqual((resolution.model_path, resolution.prepared), (str(source), False))
 
-    def test_the_flux3_key_maps_to_the_two_quantized_packages(self):
+    def test_the_flux3_key_maps_to_every_package(self):
         from abstractvision.backends.mflux import _ambiguous_mlx_gen_selector_choices
 
         for key, choices in self.AMBIGUOUS_KEYS.items():
@@ -238,6 +239,7 @@ class TestFlux3SourceIdsWithBasePackages(TestFlux3SourceIds):
         "flux3-image-klein-base": (
             "AbstractFramework/flux-3-image-klein-base-4bit",
             "AbstractFramework/flux-3-image-klein-base-8bit",
+            "AbstractFramework/flux-3-image-klein-base-bf16",
         ),
     }
     WITHOUT_PACKAGES = {}

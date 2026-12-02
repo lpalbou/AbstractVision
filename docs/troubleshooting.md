@@ -135,7 +135,8 @@ the package `AbstractFramework/flux-3-image-klein-8bit`, so its page is the one 
 
 - A generation on MLX-Gen with `--model flux3-image-klein` (or `model="flux3-image-klein"`) raises
   `OptionalDependencyMissingError`: `MLX-Gen model selector 'flux3-image-klein' is ambiguous because it maps to
-  multiple prepared AbstractFramework q4/q8 repos. Use an exact model id: ...`.
+  multiple prepared AbstractFramework packages. Use an exact model id: AbstractFramework/flux-3-image-klein-4bit,
+  AbstractFramework/flux-3-image-klein-8bit, AbstractFramework/flux-3-image-klein-bf16.`
 
 ### Likely cause
 

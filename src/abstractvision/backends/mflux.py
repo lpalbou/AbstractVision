@@ -2751,19 +2751,17 @@ def _ambiguous_mlx_gen_selector_choices(selector: Any) -> Tuple[str, ...]:
             return ()
     if any(token in _norm(requested) for token in _EXACT_VARIANT_TOKENS):
         return ()
-    choices: List[str] = []
+    choices: Dict[str, Optional[int]] = {}
     for preset in model_presets(
         target="mlx", engine="mlx-gen", include_non_8bit=True, include_all_targets=True
     ):
         if getattr(preset, "source", "") != _ABSTRACTFRAMEWORK_MLX_GEN_SOURCE:
             continue
-        if getattr(preset, "quantization_bits", None) not in {4, 8}:
-            continue
-        if _mlx_gen_selector_matches_preset(requested, preset):
-            repo_id = str(getattr(preset, "repo_id", "") or "")
-            if repo_id and repo_id not in choices:
-                choices.append(repo_id)
-    if len(choices) <= 1:
+        repo_id = str(getattr(preset, "repo_id", "") or "")
+        if repo_id and _mlx_gen_selector_matches_preset(requested, preset):
+            choices.setdefault(repo_id, getattr(preset, "quantization_bits", None))
+    # Two packages of 4 or 8 bits make a selector ambiguous; the refusal names all of its packages.
+    if sum(bits in {4, 8} for bits in choices.values()) <= 1:
         return ()
     return tuple(sorted(choices))
 
@@ -4446,9 +4444,14 @@ class MFluxVisionBackend(VisionBackend):
                 if cached_source is not None:
                     return self._cached_repo_model(configured_model, cached_source, configured_base)
                 choices = ", ".join(ambiguous_choices)
+                widths = {
+                    getattr(_preset_for(choice), "quantization_bits", None)
+                    for choice in ambiguous_choices
+                }
+                packages = "q4/q8 repos" if widths <= {4, 8} else "packages"
                 raise OptionalDependencyMissingError(
                     f"MLX-Gen model selector {configured_model!r} is ambiguous because it maps to multiple "
-                    f"prepared AbstractFramework q4/q8 repos. Use an exact model id: {choices}."
+                    f"prepared AbstractFramework {packages}. Use an exact model id: {choices}."
                 )
             expanded = Path(configured_model).expanduser()
             if expanded.exists():

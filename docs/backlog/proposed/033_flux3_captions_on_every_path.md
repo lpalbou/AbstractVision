@@ -41,7 +41,7 @@ after the caption call. With a local caption model, both could be resident durin
 ## Constraints
 
 - Backends stay caption-free (ADR 0004): the caption is written by the host, above the backend.
-- No silent change of the user's prompt: enhancement is explicit unless the owner decides a default, and the typed
+- No silent change of the user's prompt: enhancement is explicit unless a default is decided, and the typed
   prompt stays recorded (`original_prompt`).
 - One heavy model resident at a time on a single machine.
 

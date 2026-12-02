@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import shutil
@@ -36,6 +37,8 @@ except Exception:
     Flux3Transformer2DModel = None
 
 HAS_TORCH = torch is not None
+# A cached repository is read through huggingface_hub, which a base install does not have.
+HAS_HUB = importlib.util.find_spec("huggingface_hub") is not None
 
 KEY_LISTS = Path(__file__).parent / "resources" / "flux3_lora_keys"
 AUSBOSS = "ausboss__FLUX-3-Image-Klein-Outpaint-LoRA"
@@ -835,6 +838,7 @@ class Flux3LoraSourcesTests(unittest.TestCase):
         with self.assertRaisesRegex(CapabilityNotSupportedError, ".safetensors files"):
             self._resolve(LoRAAdapterSpec(source=str(path)))
 
+    @unittest.skipUnless(HAS_HUB, "needs huggingface_hub to read a cached repository")
     def test_a_cached_repository_resolves_by_handle_by_name_or_alone(self):
         cache = self._cache("org/style", ["a.safetensors", "sub/b.safetensors", "README.md"])
         self.assertEqual(

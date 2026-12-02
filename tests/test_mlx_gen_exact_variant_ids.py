@@ -124,8 +124,12 @@ class TestSixteenBitTails(ExactVariantCase):
                 self.assertEqual(_ambiguous_mlx_gen_selector_choices(model), ())
         self.assertEqual(
             _ambiguous_mlx_gen_selector_choices("minimax-h3"),
-            ("AbstractFramework/minimax-h3-4bit", MINIMAX_8BIT),
+            ("AbstractFramework/minimax-h3-4bit", MINIMAX_8BIT, MINIMAX_BF16),
         )
+        # One 8-bit package beside a bfloat16 one leaves the key unambiguous.
+        for model in ("wan2.2-t2v-a14b", "wan2.2-i2v-a14b", "wan2.2-ti2v-5b", "Wan-AI/Wan2.2-T2V-A14B"):
+            with self.subTest(model=model):
+                self.assertEqual(_ambiguous_mlx_gen_selector_choices(model), ())
 
     def test_the_plugin_passes_a_precision_on_as_the_package_id(self):
         from abstractvision.integrations.abstractcore_plugin import _canonical_mflux_model_id

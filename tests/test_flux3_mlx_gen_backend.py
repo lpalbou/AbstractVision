@@ -308,12 +308,15 @@ class TestFlux3Packages(Flux3Case):
 
         for repo_id in self.PACKAGES:
             snapshot(self.cache, repo_id)
-        with self.assertRaisesRegex(
-            OptionalDependencyMissingError,
-            "'flux3-image-klein' is ambiguous .* AbstractFramework/flux-3-image-klein-4bit, "
-            "AbstractFramework/flux-3-image-klein-8bit",
-        ):
+        with self.assertRaises(OptionalDependencyMissingError) as refusal:
             self.backend("flux3-image-klein")._resolve()
+        self.assertEqual(
+            str(refusal.exception),
+            "MLX-Gen model selector 'flux3-image-klein' is ambiguous because it maps to multiple "
+            "prepared AbstractFramework packages. Use an exact model id: "
+            "AbstractFramework/flux-3-image-klein-4bit, AbstractFramework/flux-3-image-klein-8bit, "
+            "AbstractFramework/flux-3-image-klein-bf16.",
+        )
 
 
 class TestFlux3ModelTable(unittest.TestCase):

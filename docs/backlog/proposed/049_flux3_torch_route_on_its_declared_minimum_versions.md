@@ -35,7 +35,7 @@ the encoder is left whole: the run still works, without the memory saving. The t
 
 ## Constraints
 
-- No real-weights runs without the owner's go-ahead (about 20 GB per checkpoint).
+- No real-weights runs without explicit approval (about 20 GB per checkpoint).
 - The install profiles' floors are a separate decision (proposed 035).
 
 ---

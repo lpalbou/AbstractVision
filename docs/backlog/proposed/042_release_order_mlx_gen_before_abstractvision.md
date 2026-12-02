@@ -41,7 +41,7 @@ distribution receive a new AbstractVision through a root release, which pins Abs
 
 ## Decision
 
-Not decided (release timing is an owner choice).
+Not decided (release timing is open).
 
 ---
 

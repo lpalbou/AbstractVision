@@ -4386,7 +4386,8 @@ the package `AbstractFramework/flux-3-image-klein-8bit`, so its page is the one 
 
 - A generation on MLX-Gen with `--model flux3-image-klein` (or `model="flux3-image-klein"`) raises
   `OptionalDependencyMissingError`: `MLX-Gen model selector 'flux3-image-klein' is ambiguous because it maps to
-  multiple prepared AbstractFramework q4/q8 repos. Use an exact model id: ...`.
+  multiple prepared AbstractFramework packages. Use an exact model id: AbstractFramework/flux-3-image-klein-4bit,
+  AbstractFramework/flux-3-image-klein-8bit, AbstractFramework/flux-3-image-klein-bf16.`
 
 ### Likely cause
 
@@ -7135,6 +7136,11 @@ Against 0.3.39 (the entries are numbered so that others can refer to them):
    are allowed (never the MiniMax-H3 packages, which the catalog marks `explicit_download`). 0.3.39 ran another
    cached package of the same model in its place, such as the 8-bit one, and reported 16 bits. An id spelled with
    the `AbstractFramework/` owner was already exact.
+9. On the MLX-Gen backend, the refusal of a key that names several packages lists every package of the model, the
+   bfloat16 one included: `minimax-h3` is refused with `... maps to multiple prepared AbstractFramework packages.
+   Use an exact model id: AbstractFramework/minimax-h3-4bit, AbstractFramework/minimax-h3-8bit,
+   AbstractFramework/minimax-h3-bf16.` 0.3.39 listed the 4-bit and 8-bit packages only and called them
+   `q4/q8 repos`. The ids that are accepted and the keys that are refused are unchanged.
 
 ## 0.3.39 - 2026-11-29
 
