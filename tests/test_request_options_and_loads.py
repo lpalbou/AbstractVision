@@ -481,7 +481,7 @@ class TestExplicitDownloadRepositoriesAreNeverFetchedByGeneration(unittest.TestC
         import os
 
         from abstractvision.backends import huggingface_diffusers as hd
-        from abstractvision.types import ImageGenerationRequest
+        from abstractvision.types import ImageGenerationRequest, VideoGenerationRequest
 
         loads = []
         load_error = {"error": _Stop()}
@@ -496,7 +496,7 @@ class TestExplicitDownloadRepositoriesAreNeverFetchedByGeneration(unittest.TestC
         empty_cache = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, empty_cache, True)
 
-        def generate(model_id, *, allow_download, cached=False):
+        def generate(model_id, *, allow_download, cached=False, video=False):
             backend = hd.HuggingFaceDiffusersVisionBackend(
                 config=hd.HuggingFaceDiffusersBackendConfig(
                     model_id=model_id, device="cpu", allow_download=allow_download, cache_dir=empty_cache
@@ -509,12 +509,20 @@ class TestExplicitDownloadRepositoriesAreNeverFetchedByGeneration(unittest.TestC
                 backend, "_hf_cache_roots", return_value=[Path(empty_cache)]
             ), patch.object(
                 backend, "_resolve_snapshot_dir", return_value=Path(empty_cache) if cached else None
-            ), patch.object(backend, "_resolve_any_snapshot_dir", return_value=None):
-                backend.generate_image(ImageGenerationRequest(prompt="fox"))
+            ), patch.object(backend, "_resolve_any_snapshot_dir", return_value=None), patch.object(
+                hd.MiniMaxH3TorchPipeline, "require_runtime"
+            ):
+                if video:
+                    backend.generate_video(VideoGenerationRequest(prompt="fox"))
+                else:
+                    backend.generate_image(ImageGenerationRequest(prompt="fox"))
 
-        # Not cached, and generation may not fetch it: refused before anything loads.
-        with self.assertRaisesRegex(ValueError, "generation never downloads it: the catalog marks it for explicit"):
-            generate("MiniMaxAI/MiniMax-H3", allow_download=True)
+        # Not cached, and generation may not fetch it: refused before anything loads. MiniMax-H3, the
+        # catalog's explicit-download model, generates video on this backend.
+        with self.assertRaisesRegex(ValueError, "MiniMax-H3 weights are never downloaded during generation") as h3:
+            generate("MiniMaxAI/MiniMax-H3", allow_download=True, video=True)
+        self.assertIn("abstractvision download MiniMaxAI/MiniMax-H3", str(h3.exception))
+        self.assertEqual(loads, [])
         with self.assertRaisesRegex(ValueError, "is not available locally and downloads are disabled"):
             generate("some/model", allow_download=False)
         self.assertEqual(loads, [])

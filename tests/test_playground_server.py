@@ -270,6 +270,63 @@ class TestPlaygroundServer(unittest.TestCase):
         self.assertTrue(chosen["loadable"])
         self.assertIn("quarantined HF cache", " ".join(chosen["cached_in"]))
 
+    def test_a_package_and_the_official_snapshot_are_listed_as_rows_of_their_own(self):
+        """A Diffusers row is listed under the repository it downloads and loads. On an NVIDIA host
+        the catalog lists the AbstractFramework image packages for Diffusers beside the official
+        snapshot: the cached snapshot stays a cached row, and a package that is not downloaded is
+        a row of its own that says so."""
+        from abstractvision import model_downloads
+        from abstractvision.playground_server import PlaygroundServerConfig, PlaygroundState
+
+        official = "black-forest-labs/FLUX.2-klein-4B"
+        package = "AbstractFramework/flux.2-klein-4b-8bit"
+        for profile in ("cuda", "cpu"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as td:
+                cache = Path(td)
+                snap = cache / "models--black-forest-labs--FLUX.2-klein-4B" / "snapshots" / "abc123"
+                (snap / "unet").mkdir(parents=True, exist_ok=True)
+                (snap / "model_index.json").write_text("{}", encoding="utf-8")
+                (snap / "unet" / "diffusion_pytorch_model.safetensors").write_bytes(b"x")
+                refs = cache / "models--black-forest-labs--FLUX.2-klein-4B" / "refs"
+                refs.mkdir(parents=True, exist_ok=True)
+                (refs / "main").write_text("abc123", encoding="utf-8")
+
+                with patch(
+                    "abstractvision.playground_server._local_runtime_available", return_value=True
+                ), patch.object(
+                    model_downloads, "local_model_profile", return_value=profile
+                ), patch(
+                    "abstractvision.playground_server.local_model_profile", return_value=profile
+                ), patch(
+                    "abstractvision.playground_server.framework_hf_cache_roots", return_value=[]
+                ), patch.dict(
+                    "os.environ", {"HF_HUB_CACHE": str(cache / "none")}
+                ):
+                    state = PlaygroundState(
+                        PlaygroundServerConfig(
+                            diffusers_cache_dir=str(cache),
+                            diffusers_allow_download=False,
+                            default_model_id="",
+                        )
+                    )
+                    out = state.list_models()
+
+                rows = {m["load_id"]: m for m in out["models"] if m["backend"] == "diffusers"}
+                self.assertTrue(rows[official]["cached"])
+                self.assertTrue(rows[official]["loadable"])
+                self.assertEqual(rows[official]["download_repo_id"], official)
+                if profile == "cuda":
+                    self.assertEqual(rows[package]["id"], package)
+                    self.assertEqual(rows[package]["download_repo_id"], package)
+                    self.assertEqual(rows[package]["bits"], 8)
+                    self.assertFalse(rows[package]["cached"])
+                    self.assertFalse(rows[package]["loadable"])
+                else:
+                    self.assertNotIn(package, rows)
+                for row in rows.values():
+                    if row["target"] == "diffusers":
+                        self.assertEqual(row["load_id"], row["download_repo_id"])
+
     def test_marks_incomplete_alternate_mflux_cache_as_not_loadable(self):
         from abstractvision.playground_server import PlaygroundServerConfig, PlaygroundState
 

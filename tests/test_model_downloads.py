@@ -361,7 +361,12 @@ class TestModelDownloads(unittest.TestCase):
             self.assertEqual(default_model_target(), "gguf")
             preset = find_model_preset("flux2-klein-4b", target="auto", engine=None, require_8bit=True)
             explicit = find_model_preset("flux2-klein-4b", target="fp8", engine=None, require_8bit=True)
-        self.assertEqual((preset.target, preset.engine), ("gguf", "stable-diffusion.cpp"))
+        # 0.3.41: the AbstractFramework 8-bit package the Diffusers backend runs (0.3.36: the GGUF);
+        # never the FP8 side artifact.
+        self.assertEqual(
+            (preset.target, preset.engine, preset.repo_id),
+            ("diffusers", "diffusers", "AbstractFramework/flux.2-klein-4b-8bit"),
+        )
         self.assertEqual((explicit.target, explicit.repo_id), ("fp8", "black-forest-labs/FLUX.2-klein-4b-fp8"))
 
     def test_diffusers_presets_keep_chat_templates(self):

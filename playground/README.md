@@ -53,6 +53,7 @@ Usage notes:
 - Each active task tab has its own model selector and unload button.
 - Selecting a different model unloads the current active backend first, then auto-loads the replacement to keep memory usage bounded.
 - Raw Hugging Face model ids such as `runwayml/stable-diffusion-v1-5` load directly; no `diffusers/` provider prefix is required.
+- On the Diffusers backend every repository is an entry of its own: an official snapshot and each AbstractFramework package made from it (for example `black-forest-labs/FLUX.2-klein-4B` and, on NVIDIA hosts, `AbstractFramework/flux.2-klein-4b-8bit`) are listed, cached and loaded separately.
 - For first tests, prefer a small cached model such as Stable Diffusion 1.5 before loading larger Qwen/FLUX models.
 - The Image→Image panel is enabled only for models that both advertise `image_to_image` and remain enabled by backend runtime truth.
 - MLX-Gen models are surfaced only for tasks the backend currently enables: curated q4/q8 text-to-image presets plus image-to-image for FLUX.2 klein/base and Qwen Image Edit (no masks yet).
@@ -62,7 +63,7 @@ Usage notes:
   - T2I: merged into the JSON request body
   - I2I: sent as a string field `extra_json` in the multipart form body
 - Model-specific request fixes happen in the backend/API layer, so the same normalization rules apply to the playground, CLI/REPL, and AbstractCore integration.
-- Local video export requires an `ffmpeg` executable on `PATH` whenever a local backend emits frames for packaging.
+- Local video export writes MP4 with the `ffmpeg` on `PATH`, else with the one the `imageio-ffmpeg` package carries (installed with the Diffusers extras), else with PyAV.
 
 ## 3) stable-diffusion.cpp / GGUF notes
 

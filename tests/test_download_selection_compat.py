@@ -7,6 +7,11 @@ repository unfiltered are not in it: those with several packages in the chosen t
 (`tencent/HunyuanVideo-1.5` and the like) stop and list them, and on Apple silicon `Qwen/Qwen-Image-2512`,
 `briaai/FIBO`, `ByteDance-Seed/SeedVR2-3B` and `-7B` select their recommended package. Where several packages of one
 target remain, the catalog marks the one 0.3.36 selected `recommended`.
+
+One change since, on the cuda profile only (0.3.41, the owner's decision "first use our models when published"):
+FLUX.2 [klein] 4B and Z-Image Turbo select the AbstractFramework 8-bit package the Diffusers backend runs on
+NVIDIA cards, where 0.3.36 selected the GGUF (`CHANGED_ON_CUDA_IN_0_3_41`). The GGUF stays reachable with
+`--target gguf` or `--provider sdcpp`, the official repository with its id and `--allow-non-8bit`.
 """
 
 from __future__ import annotations
@@ -378,11 +383,11 @@ SELECTED_BY_0_3_36 = {
         "SeedVR2-3B": "AbstractFramework/seedvr2-3b-8bit",
         "SeedVR2-7B": "AbstractFramework/seedvr2-7b-8bit",
         "Tongyi-MAI/Z-Image": "unsloth/Z-Image-GGUF",
-        "Tongyi-MAI/Z-Image-Turbo": "unsloth/Z-Image-Turbo-GGUF",
+        "Tongyi-MAI/Z-Image-Turbo": "AbstractFramework/z-image-turbo-8bit",  # 0.3.41; 0.3.36: the GGUF
         "Z-Image-GGUF": "unsloth/Z-Image-GGUF",
         "black-forest-labs/FLUX.1-dev-FP8": "black-forest-labs/FLUX.1-dev-FP8",
         "black-forest-labs/FLUX.2-dev": "city96/FLUX.2-dev-gguf",
-        "black-forest-labs/FLUX.2-klein-4B": "leejet/FLUX.2-klein-4B-GGUF",
+        "black-forest-labs/FLUX.2-klein-4B": "AbstractFramework/flux.2-klein-4b-8bit",  # 0.3.41; 0.3.36: the GGUF
         "black-forest-labs/FLUX.2-klein-4b-fp8": "black-forest-labs/FLUX.2-klein-4b-fp8",
         "black-forest-labs/FLUX.2-klein-9B": "leejet/FLUX.2-klein-9B-GGUF",
         "black-forest-labs/FLUX.2-klein-9b-fp8": "black-forest-labs/FLUX.2-klein-9b-fp8",
@@ -406,7 +411,7 @@ SELECTED_BY_0_3_36 = {
         "flux-klein-base-9b": "leejet/FLUX.2-klein-base-9B-GGUF",
         "flux.2-dev": "city96/FLUX.2-dev-gguf",
         "flux2-dev": "city96/FLUX.2-dev-gguf",
-        "flux2-klein-4b": "leejet/FLUX.2-klein-4B-GGUF",
+        "flux2-klein-4b": "AbstractFramework/flux.2-klein-4b-8bit",  # 0.3.41; 0.3.36: the GGUF
         "flux2-klein-9b": "leejet/FLUX.2-klein-9B-GGUF",
         "flux2-klein-base-4b": "leejet/FLUX.2-klein-base-4B-GGUF",
         "flux2-klein-base-9b": "leejet/FLUX.2-klein-base-9B-GGUF",
@@ -471,10 +476,18 @@ SELECTED_BY_0_3_36 = {
         "wan2.2-t2v-a14b-diffusers-8bit": "AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit",
         "wan2.2-ti2v-5b-diffusers-8bit": "AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit",
         "z-image": "unsloth/Z-Image-GGUF",
-        "z-image-turbo": "unsloth/Z-Image-Turbo-GGUF",
+        "z-image-turbo": "AbstractFramework/z-image-turbo-8bit",  # 0.3.41; 0.3.36: the GGUF
         "zimage": "AbstractFramework/z-image-4bit",
         "zimage-turbo": "unsloth/Z-Image-Turbo-GGUF",
     },
+}
+
+
+CHANGED_ON_CUDA_IN_0_3_41 = {
+    "flux2-klein-4b": ("leejet/FLUX.2-klein-4B-GGUF", "AbstractFramework/flux.2-klein-4b-8bit"),
+    "black-forest-labs/FLUX.2-klein-4B": ("leejet/FLUX.2-klein-4B-GGUF", "AbstractFramework/flux.2-klein-4b-8bit"),
+    "z-image-turbo": ("unsloth/Z-Image-Turbo-GGUF", "AbstractFramework/z-image-turbo-8bit"),
+    "Tongyi-MAI/Z-Image-Turbo": ("unsloth/Z-Image-Turbo-GGUF", "AbstractFramework/z-image-turbo-8bit"),
 }
 
 
@@ -570,3 +583,57 @@ class TestRecommendedPackages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOurPackagesFirstOnNvidia(unittest.TestCase):
+    """0.3.41: on an NVIDIA host a plain name selects the AbstractFramework 8-bit package of the models whose
+    package route ran on real weights; the processor keeps 0.3.36's selection; the old choices stay reachable."""
+
+    NAMES = {
+        "flux2-klein-4b": "AbstractFramework/flux.2-klein-4b-8bit",
+        "black-forest-labs/FLUX.2-klein-4B": "AbstractFramework/flux.2-klein-4b-8bit",
+        "z-image-turbo": "AbstractFramework/z-image-turbo-8bit",
+        "Tongyi-MAI/Z-Image-Turbo": "AbstractFramework/z-image-turbo-8bit",
+        "ernie-image-turbo": "AbstractFramework/ernie-image-turbo-8bit",
+        "baidu/ERNIE-Image-Turbo": "AbstractFramework/ernie-image-turbo-8bit",
+    }
+
+    def test_cuda_selects_the_packages_with_and_without_the_diffusers_engine(self):
+        with patch.object(md, "local_model_profile", return_value="cuda"):
+            for name, repo_id in self.NAMES.items():
+                for flags in ({}, {"engine": "diffusers"}):
+                    # With the Diffusers engine named, a source repository named exactly is that
+                    # repository (the rule of every package model, MiniMax-H3 and Wan 2.2 included).
+                    expected = name if flags and "/" in name else repo_id
+                    with self.subTest(name=name, flags=flags):
+                        chosen = md.select_download_preset(name, **flags)
+                        self.assertEqual((chosen.repo_id, chosen.engine), (expected, "diffusers"))
+
+    def test_cpu_keeps_what_it_selected(self):
+        with patch.object(md, "local_model_profile", return_value="cpu"):
+            for name in self.NAMES:
+                with self.subTest(name=name):
+                    self.assertFalse(md.select_download_preset(name).repo_id.startswith("AbstractFramework/"))
+
+    def test_the_old_choices_stay_reachable_on_cuda(self):
+        with patch.object(md, "local_model_profile", return_value="cuda"):
+            self.assertEqual(
+                md.select_download_preset("flux2-klein-4b", target="gguf").repo_id, "leejet/FLUX.2-klein-4B-GGUF"
+            )
+            self.assertEqual(
+                md.select_download_preset("z-image-turbo", engine="stable-diffusion.cpp").repo_id,
+                "unsloth/Z-Image-Turbo-GGUF",
+            )
+            for official in ("black-forest-labs/FLUX.2-klein-4B", "Tongyi-MAI/Z-Image-Turbo", "baidu/ERNIE-Image-Turbo"):
+                with self.subTest(official=official):
+                    self.assertEqual(md.select_download_preset(official, allow_non_8bit=True).repo_id, official)
+            self.assertEqual(
+                md.select_download_preset("flux2-klein-4b", bits=4).repo_id, "AbstractFramework/flux.2-klein-4b-4bit"
+            )
+
+    def test_the_cuda_rows_are_no_candidates_elsewhere_but_their_ids_are(self):
+        with patch.object(md, "local_model_profile", return_value="cpu"):
+            self.assertEqual(
+                md.select_download_preset("AbstractFramework/flux.2-klein-4b-8bit", engine="diffusers").repo_id,
+                "AbstractFramework/flux.2-klein-4b-8bit",
+            )

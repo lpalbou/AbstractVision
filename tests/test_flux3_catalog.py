@@ -585,7 +585,7 @@ class TestFlux3SnapshotMarker(unittest.TestCase):
             )
             state = local_cache_state(preset, extra_roots=())
         self.assertEqual(state.state, "incomplete")
-        self.assertIn("no model_index.json (and not a FLUX.3 snapshot)", state.gaps)
+        self.assertIn("no model_index.json (and not a FLUX.3 or MiniMax-H3 snapshot)", state.gaps)
 
 
 class TestFlux3CliCatalog(unittest.TestCase):

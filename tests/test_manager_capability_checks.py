@@ -231,6 +231,55 @@ class TestVisionManagerCapabilityChecks(unittest.TestCase):
         self.assertEqual(len(outputs), 3)
         self.assertEqual(seen, [41, 42, 43])
 
+    def test_generate_image_batch_takes_a_progress_argument_as_generate_image_does(self):
+        """A progress callback given as None is dropped and a real one travels in `extra`, on the
+        batch path (a backend with `generate_images`) as on the per-image path."""
+        from abstractvision import VisionManager
+        from abstractvision.backends import VisionBackend
+        from abstractvision.types import GeneratedAsset
+
+        calls = []
+
+        class BatchBackend(VisionBackend):
+            def generate_image(self, request):
+                calls.append(("one", request.seed, dict(request.extra or {})))
+                return GeneratedAsset(media_type="image", data=b"x", mime_type="image/png")
+
+            def generate_images(self, requests):
+                calls.append(("batch", [r.seed for r in requests], [dict(r.extra or {}) for r in requests]))
+                return [
+                    GeneratedAsset(media_type="image", data=b"x", mime_type="image/png")
+                    for _request in requests
+                ]
+
+            def edit_image(self, request):  # pragma: no cover
+                raise NotImplementedError
+
+            def generate_angles(self, request):  # pragma: no cover
+                raise NotImplementedError
+
+            def generate_video(self, request):  # pragma: no cover
+                raise NotImplementedError
+
+            def image_to_video(self, request):  # pragma: no cover
+                raise NotImplementedError
+
+        vm = VisionManager(backend=BatchBackend())
+
+        outputs = vm.generate_image_batch("hello", count=2, seed=7, on_progress=None, progress_callback=None)
+
+        self.assertEqual(len(outputs), 2)
+        self.assertEqual(calls, [("batch", [7, 8], [{}, {}])])
+
+        def callback(*args, **kwargs):
+            return None
+
+        calls.clear()
+        vm.generate_image_batch("hello", count=2, seed=7, on_progress=callback)
+        # Progress is reported per image: the images go one by one, each with the callback in `extra`.
+        self.assertEqual([call[:2] for call in calls], [("one", 7), ("one", 8)])
+        self.assertTrue(all(call[2].get("on_progress") is callback for call in calls))
+
     def test_generate_video_batch_accepts_explicit_seed_list(self):
         from abstractvision import VisionManager
         from abstractvision.backends import VisionBackend

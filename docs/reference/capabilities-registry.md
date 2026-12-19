@@ -127,7 +127,14 @@ The validator enforces a “soft schema”:
 - Each task spec includes:
   - `inputs`, `outputs` (lists of strings)
   - `params` (object where each param has `required: bool`, plus additive fields)
-  - optional `requires` for dependencies like `base_model_id`
+  - optional `requires` for dependencies like `base_model_id`; `backend` and `min_runtime_version` name the
+    engine a task needs, and `alternatives` lists other engines that serve it, each with its own `backend` and
+    optional `min_runtime_version` (MiniMax-H3 and Wan 2.2: MLX-Gen, or the Diffusers backend)
+- A download row may list `profiles` (for example `["cuda"]`): a model name then selects the row only on
+  those host profiles (`local_model_profile()`), and its repository id named exactly selects it on any host.
+  The AbstractFramework image packages that the Diffusers backend runs on NVIDIA cards are listed this way,
+  so `flux2-klein-4b`, `z-image-turbo` and `ernie-image-turbo` select the 8-bit packages on an NVIDIA host
+  and keep their selection elsewhere.
 
 Examples of additive `params` metadata used in this repo:
 - `default`: backend fills a missing value
@@ -173,6 +180,29 @@ it is a mixed-width package: 6-bit transformer, 4-bit text encoder). With no pro
 picks the engine, and on Apple silicon the recommended package. The Diffusers row fetches the `transformer/`, `vae/` and
 `text_encoder/` folders with `modular_model_index.json` and the licence and card files, not the single-file weights
 at the repository root, `variants/` or the prompt upsampler repository.
+
+### Example: the same packages for two engines (MiniMax-H3)
+
+`MiniMaxAI/MiniMax-H3` lists four repositories twice: the three AbstractFramework packages
+(`AbstractFramework/minimax-h3-8bit`, `recommended: true`; `-bf16`; `-4bit`) and the official repository, once as
+`engine: "mlx-gen"`, `target: "mlx"` rows and once as `engine: "diffusers"`, `target: "diffusers"` rows with the
+same `bits`, `gated`, `explicit_download` and `source`. MLX-Gen runs them on Apple silicon; on NVIDIA cards the
+Diffusers backend runs them on a PyTorch pipeline of AbstractVision's own. One download of a repository serves
+both engines. With no provider named, the host's target order picks the rows: on a host without the `mlx` target
+the model id selects the recommended 8-bit package as a Diffusers row, `--bits` another, and
+`--allow-non-8bit` the source repository, as on Apple silicon. The Diffusers rows fetch the component folders
+(`transformer/`, `text_encoder/`, `vae/`, `audio_vae/`, `tokenizer/`, `processor/`, the two scheduler folders),
+the two index files and the licence files. The two tasks carry `requires` with `backend: "mlx-gen"` and an
+`alternatives` entry for `diffusers`, each with the runtime version it needs.
+
+The three Wan 2.2 entries follow the same pattern: each lists its `AbstractFramework/wan2.2-...-diffusers-8bit`
+and `-bf16` packages and its official `Wan-AI/Wan2.2-...-Diffusers` repository for both engines, and its
+`text_to_video` / `image_to_video` tasks carry the `diffusers` alternative (`video_to_video` does not: only
+MLX-Gen serves it). They differ from MiniMax-H3 in one point: the Diffusers rows mark the 8-bit package
+`recommended: true`, and the MLX-Gen rows recommend none. So on a host without the `mlx` target the key or the
+model id selects the 8-bit package and `--bits 16` the BF16 one, while on Apple silicon the same names are
+refused with the list of packages to name. The notes of the official A14B rows say that those repositories store both
+transformers in float32 and that the 8-bit package is the practical row on a 16 GB card. The Diffusers rows fetch `model_index.json`, the component folders (`transformer/`, `transformer_2/`, `text_encoder/`, `tokenizer/`, `vae/`, `scheduler/`) and the licence and README files, and the listing reports a component the index names and the cache lacks.
 
 Licence fields: `license: "flux-kommunity-license"` and `license_name: "FLUX Kommunity License v1.0"`. The `notes`
 summarise the terms the catalog relies on: gated on Hugging Face (accept the licence on the repository page while

@@ -94,7 +94,7 @@ The public API includes `text_to_video`, `image_to_video`, and `multi_view_image
   - MLX-Gen backend for curated Apple-first local MLX presets ([`../src/abstractvision/backends/mflux.py`](../src/abstractvision/backends/mflux.py))
 - Local MLX-Gen supports `text_to_image` for curated q4/q8 FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, official FIBO snapshots, and FLUX.3 Image Klein from its AbstractFramework packages and official repositories; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Qwen/FIBO masked edits through route-aware runtime checks (and refuses structured control images); and supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for `text_to_video` and first-frame `image_to_video`.
 - The Diffusers backend runs vendor Diffusers pipelines, except for FLUX.3 Image Klein, which runs on a pipeline of AbstractVision's own ([`../src/abstractvision/backends/flux3_torch.py`](../src/abstractvision/backends/flux3_torch.py)) built on the Diffusers and Transformers network classes. FLUX.3 runs on two local engines from the same repository: MLX-Gen on Apple Silicon and this pipeline elsewhere.
-- Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local surfaces.
+- On NVIDIA cards the Diffusers backend runs MiniMax-H3 (video with a stereo soundtrack) and Wan 2.2 for `text_to_video` / `image_to_video` on pipelines of AbstractVision's own ([`../src/abstractvision/backends/minimax_h3_torch.py`](../src/abstractvision/backends/minimax_h3_torch.py), [`../src/abstractvision/backends/wan_torch.py`](../src/abstractvision/backends/wan_torch.py)), from the packages MLX-Gen reads on Apple Silicon ([`../src/abstractvision/backends/packed_weights.py`](../src/abstractvision/backends/packed_weights.py) reads their packed weights). With two cards every MiniMax-H3 transformer block runs on both at once ([`../src/abstractvision/backends/minimax_h3_parallel.py`](../src/abstractvision/backends/minimax_h3_parallel.py)), and the two guidance evaluations of a Wan 2.2 step run on one card each; see [Video on NVIDIA cards](video-on-nvidia.md). `text_to_video` on vendor Diffusers pipelines remains experimental and is disabled from the normal local surfaces.
 - OpenAI-compatible HTTP can also support `text_to_video` / `image_to_video` when `text_to_video_path` / `image_to_video_path` are configured ([`../src/abstractvision/backends/openai_compatible.py`](../src/abstractvision/backends/openai_compatible.py)).
 - No built-in backend implements `multi_view_image` yet (they raise `CapabilityNotSupportedError` in `generate_angles(...)`).
 
@@ -127,7 +127,7 @@ flowchart LR
   Cap --> VM[VisionManager]
   VM --> BE{Configured or per-call backend}
   BE --> HTTP[OpenAI-compatible HTTP<br/>OpenAI or local /v1 server]
-  BE --> HF[Local Diffusers<br/>vendor pipelines + FLUX.3 pipeline]
+  BE --> HF[Local Diffusers<br/>vendor pipelines + FLUX.3, MiniMax-H3<br/>and Wan 2.2 pipelines]
   BE --> MLX[Local MLX-Gen]
   BE --> SDCPP[Local stable-diffusion.cpp]
 ```

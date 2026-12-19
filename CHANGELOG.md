@@ -1,5 +1,129 @@
 # Changelog
 
+## 0.3.41 - 2026-12-17
+
+This release brings local video generation to NVIDIA cards. The Diffusers backend runs MiniMax-H3 (video with a
+synchronized stereo soundtrack) and the three Wan 2.2 models on PyTorch pipelines of AbstractVision's own, from the
+packages MLX-Gen reads on Apple silicon, so one download serves both hosts. MiniMax-H3, a 59-billion-parameter
+model, runs on a single 16 GB card: a 960x544 clip of 124 frames with its soundtrack takes 138 s on a GeForce
+RTX 5070 Ti with the model loaded. Two cards work on the same clip at once and give the identical clip in 79 s.
+The same backend also runs FLUX.2 [klein] 4B, Z-Image Turbo and ERNIE-Image Turbo, and restores images with
+SeedVR2, from the AbstractFramework 8-bit packages. Requests on the other models and on the MLX-Gen backend run as
+in 0.3.40.
+
+### New
+
+- **MiniMax-H3 on NVIDIA cards (`--provider diffusers`)**, for `text_to_video` and `image_to_video` (the request's
+  `image` is the first frame), with the soundtrack options of the MLX-Gen route (`soundscape`, `music`,
+  `generate_audio`, `audio_shift`) and the same schedules, chosen with `base_model`: `minimax-h3` (50 steps),
+  `minimax-h3-turbo` (8 steps, 1344x768) and `minimax-h3-turbo-544p` (8 steps, 960x544). It reads the gated
+  `AbstractFramework/minimax-h3-8bit` (recommended), `-4bit` and `-bf16` packages or the released
+  `MiniMaxAI/MiniMax-H3` snapshot; a package runs at the width it is stored at. The result is an H.264 MP4 at 24 fps
+  with the stereo soundtrack as AAC. Example:
+  `abstractvision t2v --provider diffusers --model AbstractFramework/minimax-h3-8bit --base-model minimax-h3-turbo-544p "A red fox trots through fresh snow at dawn." --soundscape "Paws in dry snow." --music "Sparse piano."`
+- **The model is held on 16 GB cards without reading from disk during the steps.** The conditioner is read through a
+  card one layer at a time per prompt, the per-block AdaLN projections are computed once per schedule, the
+  transformer blocks stay on the cards while there is room and the others wait in page-locked host memory, and the
+  decoders load in room kept for them. A block that waits in host memory is copied to the card on a stream of its
+  own while the card computes the block before it. `memory_mode` takes `default`, `low` and `lowest`.
+  [Video on NVIDIA cards](docs/video-on-nvidia.md) describes the placement.
+- **Two cards work on one MiniMax-H3 clip at the same time.** With two CUDA devices (`device="auto"`, the default)
+  every transformer block runs on both cards at once: each card keeps the whole sequence and computes half of its
+  rows and half of the attention heads, and the cards exchange the rows they need through page-locked host memory.
+  The video decode shares its tiles between the cards as well. The result is the one-card clip, bit for bit (frames
+  and soundtrack), in a little more than half the time. `MiniMaxH3TorchPipeline(placement="sequence")` keeps the
+  blocks on one device after the other; the clip's metadata reports `transformer_placement`,
+  `transformer_blocks_per_device` and `decode_devices`.
+- **Wan 2.2 on NVIDIA cards (`--provider diffusers`)**: TI2V-5B (`text_to_video` and `image_to_video`), T2V-A14B
+  (`text_to_video`) and I2V-A14B (`image_to_video`), from the `AbstractFramework/wan2.2-...-diffusers-8bit` and
+  `-bf16` packages or the official `Wan-AI/Wan2.2-...-Diffusers` snapshots, with the per-model defaults of the
+  MLX-Gen route (832x480; 121 frames at 24 fps and 50 steps for TI2V-5B, 81 frames at 16 fps and 40 steps for the
+  A14B models), `guidance_2` for the low-noise expert, and LoRA adapters per expert
+  (`target_role="high_noise_transformer"` or `"low_noise_transformer"`). With two cards the conditional and the
+  unconditional evaluation of a step run on one card each, at the same time; the blocks of a transformer that
+  does not fit whole on a card visit both cards from one page-locked host copy.
+- **Wan 2.2 on one or two 16 GB cards.** TI2V-5B holds its whole 8-bit transformer on each card; an A14B
+  expert (14.4 GiB at 8 bits) keeps 13 to 15 of its 40 blocks on each card at 832x480, and the others are copied in from
+  one page-locked host copy while the card computes. A T2V-A14B or I2V-A14B step at 832x480 and 81 frames
+  takes 20.4 s on two GeForce RTX 5070 Ti and 40.4 s on one; a TI2V-5B step at 832x480 and 121 frames
+  takes 2.36 s on two (a 50-step clip in 149 s with the model loaded).
+- **The two guidance evaluations of a step run on two cards at the same time**, one per card, also for the
+  A14B experts that do not fit whole on a card. A guidance-free request (`guidance_scale` 1.0) runs one
+  evaluation per step, on the first card.
+- **The A14B expert switch costs 6 to 11 s**: the low-noise expert's visiting blocks are read into
+  page-locked memory while the high-noise expert computes. The process holds up to 18.4 GiB of page-locked
+  memory at 832x480 while both experts' host copies exist (within its limit of three eighths of the
+  machine's memory; beyond it a block waits as a view of its file and is read into page-locked memory
+  again at the switch).
+- **The decode fits a 16 GB card at every default canvas and at 1280x704 and 1280x720.** It runs in float32
+  on the card with the most room once the transformer's blocks there have moved to host memory, and in
+  overlapping tiles only when the canvas does not fit whole: TI2V-5B at 832x480 and 121 frames decodes in two
+  tiles in 30 to 35 s, at 1280x704 in five tiles in 76 s; the A14B autoencoder decodes 81 frames at 832x480 in
+  two tiles in 16 s and at 1280x720 in four tiles in 35 s (10.1 GiB reserved).
+- **Measured speed, one card, two cards and Apple silicon**, in [Video on NVIDIA cards](docs/video-on-nvidia.md).
+  MiniMax-H3 from the 8-bit package, 124 frames, 8 steps, model loaded:
+
+  | Canvas | Apple M5 Max 128 GB (MLX-Gen) | One GeForce RTX 5070 Ti 16 GB | Two GeForce RTX 5070 Ti |
+  | --- | ---: | ---: | ---: |
+  | 960x544 | 887 to 1096 s | 138 s (15.1 s per step) | 79 s (8.5 s per step) |
+  | 1344x768 | 2860 s | 342 s (38.6 s per step) | 181 s (20.2 s per step) |
+
+  The first clip of a process adds 55 to 75 s on an NVMe drive (the weights are read once); a new prompt adds
+  11 s when the system's file cache holds the conditioner and about 20 s when it is read from the drive.
+  Longer clips, from a first frame at 960x544 on the two cards with the model loaded: 10.1 s (243 frames) in
+  193 s and 14.4 s (345 frames) in 338 s, where the 5.2 s clip takes 87 s.
+- **`write_package`** (`abstractvision.backends.minimax_h3_package`) writes the released MiniMax-H3 snapshot as an
+  8-bit, mixed 4-bit (4-bit conditioner, 6-bit transformer) or 16-bit package in the layout MLX-Gen reads.
+- **Catalog.** The MiniMax-H3 and Wan 2.2 repositories have Diffusers rows beside their MLX-Gen rows, so one
+  download of a repository serves both engines: `abstractvision download <package> --provider diffusers` fetches it
+  on an NVIDIA host, and `--base-model <schedule>` adds the Turbo adapter of a MiniMax-H3 schedule. A capability's
+  `requires.alternatives` lists the other engines that serve a task.
+- **`base_model` on the Diffusers backend**: `HuggingFaceDiffusersBackendConfig(base_model=...)`, the CLI
+  `--base-model` (an alias of `--mflux-base-model`), `ABSTRACTVISION_MFLUX_BASE_MODEL`, and
+  `vision_mflux_base_model` through the AbstractCore plugin select the MiniMax-H3 schedule.
+- The Diffusers backend runs FLUX.2 [klein] 4B, Z-Image Turbo and ERNIE-Image Turbo on NVIDIA cards
+  from the AbstractFramework 8-bit packages MLX-Gen reads on Apple silicon (`--provider diffusers
+  --model AbstractFramework/flux.2-klein-4b-8bit`, `.../z-image-turbo-8bit`,
+  `.../ernie-image-turbo-8bit`), on pipelines of AbstractVision's own that keep the linear layers
+  packed. With the model loaded, a 1024x1024 image takes 2.8 s with FLUX.2 [klein] 4B (4 steps), 9.4 s
+  with Z-Image Turbo (9 steps) and 11.5 s with ERNIE-Image Turbo (8 steps) on a GeForce RTX 5070 Ti.
+  With two cards the text encoder and the autoencoder sit on the second card.
+- FLUX.2 [klein] packages edit with `image` and up to 9 `reference_images`, and run the latent
+  `image_strength` route.
+- `abstractvision upscale --provider diffusers --model AbstractFramework/seedvr2-3b-8bit` restores
+  images with SeedVR2 3B on NVIDIA cards: 512x512 to 1024x1024 in 5.1 s with the model loaded (four steps). It
+  reads the vendor's fixed text embedding, `pos_emb.pt` of `ByteDance-Seed/SeedVR2-3B`, from the
+  Hugging Face cache (`hf download ByteDance-Seed/SeedVR2-3B pos_emb.pt`).
+- `VisionManager.generate_image_batch` hands a batch to a backend that defines `generate_images`.
+
+### Changed
+
+- **On NVIDIA hosts a plain model name selects the AbstractFramework 8-bit package** instead of a GGUF file or
+  the official 16-bit repository: `flux2-klein-4b`, `z-image-turbo` and `ernie-image-turbo` (and their official
+  repository ids with `download`) select `AbstractFramework/flux.2-klein-4b-8bit`, `z-image-turbo-8bit` and
+  `ernie-image-turbo-8bit`; `abstractvision t2i` with no model runs `AbstractFramework/flux.2-klein-4b-8bit` on
+  the Diffusers backend (0.3.40 ran the GGUF through stable-diffusion.cpp); `abstractvision upscale` with no
+  provider runs `AbstractFramework/seedvr2-3b-8bit` on the Diffusers backend. This affects NVIDIA (CUDA) hosts
+  only: processor-only hosts and Apple silicon keep their selection. To keep the 0.3.40 selection, name the
+  engine or the repository: `--provider sdcpp` (or `download --target gguf`) for the GGUF, the official
+  repository id for the 16-bit weights (`t2i --model black-forest-labs/FLUX.2-klein-4B`,
+  `download black-forest-labs/FLUX.2-klein-4B --allow-non-8bit`). A download row of the catalog may list
+  `profiles` to say on which hosts a name selects it.
+- **The playground lists every Diffusers repository as an entry of its own.** An official snapshot and each
+  AbstractFramework package made from it (the MiniMax-H3 and Wan 2.2 packages, and on NVIDIA hosts the image
+  packages) appear under the repository they download and load, each with its own cache state.
+- **Page-locked host memory is counted as what is locked.** The pipelines of the Diffusers backend that keep
+  weights in page-locked memory (MiniMax-H3, Wan 2.2) take it as a few large allocations that tensors are views
+  of, up to three eighths of the host memory, and give it back when the pipeline unloads.
+- **MP4 export finds an encoder on a host without `ffmpeg`.** Local video export uses the `ffmpeg` on `PATH`, else the
+  one the `imageio-ffmpeg` package carries, else PyAV. The extras that install the Diffusers backend (`diffusers`,
+  `gpu`, `apple`, `local`, `all` and their siblings) add `imageio-ffmpeg>=0.5.1` and `ftfy>=6.0`.
+- **MiniMax-H3 and Wan 2.2 need CUDA on the Diffusers backend.** Without a CUDA device the route refuses with
+  `field="device"`; `--diffusers-device cpu` runs it on the processor. Their weights are never downloaded during
+  generation: a repository that is not cached is refused with the `abstractvision download` command that fetches
+  it. MiniMax-H3 needs `diffusers>=0.40.0`, Wan 2.2 `diffusers>=0.35.0`.
+- Vendor Diffusers video pipelines (Wan 2.1 and the others) stay disabled on the Diffusers backend, as in 0.3.40.
+
 ## 0.3.40 - 2026-12-02
 
 This release adds Black Forest Labs' FLUX.3 Image Klein, distilled and base, for text-to-image and for edits with up

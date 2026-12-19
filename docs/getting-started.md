@@ -1178,12 +1178,14 @@ For the endpoint list, see `playground/README.md`.
 
 ### 7.2 Local text→video status
 
-The packaged local Diffusers `text_to_video` groundwork remains experimental and
-is currently disabled from the normal local surfaces. The practical local Apple
-Silicon video path is MLX-Gen Wan 2.2, preferably the task-specific A14B
-packages when memory allows.
+The packaged local Diffusers `text_to_video` groundwork on vendor pipelines remains
+experimental and is currently disabled from the normal local surfaces. The practical
+local Apple Silicon video path is MLX-Gen Wan 2.2, preferably the task-specific A14B
+packages when memory allows. On NVIDIA cards the Diffusers backend runs the same Wan 2.2
+packages, and MiniMax-H3, on PyTorch pipelines of AbstractVision's own.
 
 Current policy:
 - use `abstractvision t2v --provider mlx-gen --model AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` and `abstractvision i2v --provider mlx-gen --model AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit` for local Apple Silicon Wan A14B video;
+- on an NVIDIA card, use the same commands with `--provider diffusers` (see [Wan 2.2 on the Diffusers backend](reference/backends.md#wan-22-a-pipeline-of-abstractvisions-own) and, for MiniMax-H3, memory and measured speed, [Video on NVIDIA cards](video-on-nvidia.md));
 - use the OpenAI-compatible backend when video is served remotely; and
 - keep Diffusers local video behind the experimental follow-up in [`docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md`](backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md).

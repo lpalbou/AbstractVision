@@ -12,6 +12,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .backends.minimax_h3_torch import (
+    H3_MODEL_NAMES,
+    H3_SCHEDULES,
+    TURBO_ADAPTER_REPO_ID,
+    turbo_adapter_path,
+)
+from .backends.wan_torch import WAN_MODEL_NAMES
 from .model_capabilities import VisionModelCapabilitiesRegistry
 from .model_cache import (
     SnapshotRequirement,
@@ -93,6 +100,8 @@ class VisionModelDownloadPreset:
     explicit_download: bool = False
     # False for a Hugging Face repository the catalog does not list (`repository_preset`).
     in_catalog: bool = True
+    # From the catalog: the host profiles on which a model name selects this preset (empty: all).
+    profiles: Tuple[str, ...] = ()
 
     def to_dict(self) -> Dict[str, Any]:
         out = asdict(self)
@@ -184,6 +193,42 @@ _FLUX3_DIFFUSERS_PATTERNS = (
     "text_encoder/*",
     "LICENSE*",
     "NOTICE*",
+    "*.md",
+)
+
+# MiniMax-H3 on the Diffusers backend, from the official repository or from a package made from it:
+# the component folders its torch pipeline reads (a package has no `processor/`), the two indexes
+# and the licence files. The demonstration assets and scripts of the official repository are not
+# downloaded.
+_MINIMAX_H3_DIFFUSERS_PATTERNS = (
+    "model_index.json",
+    "modular_model_index.json",
+    "transformer/*",
+    "text_encoder/*",
+    "vae/*",
+    "audio_vae/*",
+    "tokenizer/*",
+    "processor/*",
+    "scheduler/*",
+    "audio_scheduler/*",
+    "LICENSE*",
+    "NOTICE*",
+    "*.md",
+)
+
+# Wan 2.2 on the Diffusers backend, from an official repository or from a package made from it:
+# the index and the component folders its torch pipeline reads (`transformer_2/` exists in the
+# two-expert models only). Naming the folders lets the listing report one the cache lacks; the
+# demonstration assets and validation clips of the repositories are not downloaded.
+_WAN_DIFFUSERS_PATTERNS = (
+    "model_index.json",
+    "transformer/*",
+    "transformer_2/*",
+    "text_encoder/*",
+    "tokenizer/*",
+    "vae/*",
+    "scheduler/*",
+    "LICENSE*",
     "*.md",
 )
 
@@ -1993,6 +2038,10 @@ def _registry_allow_patterns(
         bundle = _SDCPP_BUNDLES_BY_REPO_ID.get(str(repo_id).strip().lower(), _SDCPP_BUNDLES.get(str(key)))
         quant = tuple(bundle.model_patterns) if bundle is not None else ("*Q8_0.gguf", "*q8_0.gguf")
         return ("README.md", "LICENSE*") + quant
+    if str(target) == "diffusers" and str(repo_id).strip().lower() in H3_MODEL_NAMES:
+        return _MINIMAX_H3_DIFFUSERS_PATTERNS
+    if str(target) == "diffusers" and str(repo_id).strip().lower() in WAN_MODEL_NAMES:
+        return _WAN_DIFFUSERS_PATTERNS
     return _default_allow_patterns(target=target, engine=engine)
 
 
@@ -2000,11 +2049,25 @@ def _default_source_priority(*, source: str, target: str, engine: str, bits: Opt
     source_s = str(source or "").strip().lower()
     if target == "fp8" and bits == 8:
         return 0
-    if source_s == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE and target == "mlx" and bits == 4:
+    # An AbstractFramework package keeps its rank on the Diffusers target, where a torch pipeline
+    # reads the same repository.
+    if (
+        source_s == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
+        and target in {"mlx", "diffusers"}
+        and bits == 4
+    ):
         return 20
-    if source_s == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE and target == "mlx" and bits == 8:
+    if (
+        source_s == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
+        and target in {"mlx", "diffusers"}
+        and bits == 8
+    ):
         return 25
-    if source_s == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE and target == "mlx" and bits == 16:
+    if (
+        source_s == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
+        and target in {"mlx", "diffusers"}
+        and bits == 16
+    ):
         return 28
     if target == "mlx" and bits == 4:
         return 30
@@ -2097,6 +2160,17 @@ def _is_abstractframework_mlx_gen_preset(preset: VisionModelDownloadPreset) -> b
     )
 
 
+def _is_abstractframework_diffusers_preset(preset: VisionModelDownloadPreset) -> bool:
+    """An AbstractFramework package the Diffusers backend reads with a torch pipeline of its own."""
+
+    return (
+        str(preset.target).strip().lower() == "diffusers"
+        and str(preset.engine).strip().lower() == "diffusers"
+        and str(preset.source).strip().lower() == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
+        and str(preset.repo_id).strip().lower().startswith("abstractframework/")
+    )
+
+
 def _exact_repo_selectors(preset: VisionModelDownloadPreset) -> set[str]:
     repo = str(preset.repo_id or "").strip().lower()
     if not repo:
@@ -2117,6 +2191,7 @@ def _all_presets() -> Tuple[VisionModelDownloadPreset, ...]:
     recommended: set[tuple[str, str, str, str]] = set()
     gated: set[str] = set()
     explicit: set[str] = set()
+    profiles: Dict[tuple[str, str, str, str], Tuple[str, ...]] = {}
     license_names: Dict[str, str] = {}
     for model_id in reg.list_models():
         spec = reg.get(model_id)
@@ -2124,6 +2199,8 @@ def _all_presets() -> Tuple[VisionModelDownloadPreset, ...]:
             key = (dl.key, dl.engine, dl.target, dl.repo_id)
             if dl.recommended:
                 recommended.add(key)
+            if getattr(dl, "profiles", None):
+                profiles[key] = tuple(dl.profiles)
             if dl.gated:
                 gated.add(str(dl.repo_id))
             if dl.explicit_download:
@@ -2146,7 +2223,13 @@ def _all_presets() -> Tuple[VisionModelDownloadPreset, ...]:
                     target=str(dl.target),
                     engine=str(dl.engine),
                     local_dir_name=_default_local_dir_name(
-                        key=str(dl.key),
+                        # Several packages of one key on the Diffusers target: each its own name.
+                        key=(
+                            str(dl.repo_id).rsplit("/", 1)[-1]
+                            if str(dl.target) == "diffusers"
+                            and str(dl.source) == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
+                            else str(dl.key)
+                        ),
                         target=str(dl.target),
                         engine=str(dl.engine),
                         repo_id=str(dl.repo_id),
@@ -2179,6 +2262,7 @@ def _all_presets() -> Tuple[VisionModelDownloadPreset, ...]:
             gated=p.repo_id in gated,
             explicit_download=p.repo_id in explicit,
             recommended=(p.key, p.engine, p.target, p.repo_id) in recommended,
+            profiles=profiles.get((p.key, p.engine, p.target, p.repo_id), ()),
             license_name=license_names.get(p.repo_id, ""),
         )
         for p in out
@@ -2351,9 +2435,12 @@ def model_presets(
     selected_targets = set(catalog_target_scope(target=target, engine=engine, include_all_targets=include_all_targets))
     selected_engine = resolve_model_target_and_engine(target=target, engine=engine)[1]
     out: List[VisionModelDownloadPreset] = []
+    host_profile = local_model_profile()
     for preset in _all_presets():
         if _macos_gguf_disabled() and preset.target == "gguf":
             continue
+        if preset.profiles and host_profile not in preset.profiles:
+            continue  # a row limited to other host profiles does not exist on this host
         if preset.target not in selected_targets:
             continue
         if selected_engine is not None and preset.engine != selected_engine:
@@ -2367,6 +2454,8 @@ def model_presets(
 def _is_default_quantized_preset(preset: VisionModelDownloadPreset) -> bool:
     bits = preset.quantization_bits
     if preset.target == "mlx" and preset.engine in {"mflux", "mlx-gen"}:
+        return bits in {1, 2, 4, 8}
+    if _is_abstractframework_diffusers_preset(preset):
         return bits in {1, 2, 4, 8}
     return bits == 8
 
@@ -2445,13 +2534,38 @@ def find_model_preset(
             repo_ids.add(preset.upstream_repo_id.rsplit("/", 1)[-1].lower())
         return requested == preset.key or requested in aliases or requested in repo_ids
 
-    presets = _all_presets()
+    # A preset limited to some host profiles (the image packages the Diffusers backend runs on NVIDIA
+    # cards: `"profiles": ["cuda"]`) is a candidate for a model name on those hosts only; its
+    # repository id named exactly selects it on any host.
+    host_profile = local_model_profile()
+    presets = tuple(
+        p
+        for p in _all_presets()
+        if not p.profiles
+        or host_profile in p.profiles
+        or requested == str(p.repo_id).strip().lower()
+    )
 
-    if "mlx" in selected_targets and (selected_engine is None or selected_engine in {"mlx-gen", "mflux"}):
+    def _from_packages(
+        is_package: Callable[[VisionModelDownloadPreset], bool], label: str, *, always: bool
+    ):
+        # The rules for a model the catalog serves from AbstractFramework packages of one engine.
+        # `always`: apply the first rule (a source repository named exactly) without any package.
+        mlx_gen_matches = [
+            p
+            for p in presets
+            if is_package(p)
+            and p.target in selected_targets
+            and (selected_engine is None or p.engine == selected_engine)
+            and matches(p)
+        ]
+        if not always and not mlx_gen_matches:
+            return None
         exact_non_abstractframework_matches = [
             p
             for p in presets
             if not _is_abstractframework_mlx_gen_preset(p)
+            and not _is_abstractframework_diffusers_preset(p)
             and p.target in selected_targets
             and (selected_engine is None or p.engine == selected_engine)
             and "/" in requested
@@ -2461,21 +2575,21 @@ def find_model_preset(
         if exact_non_abstractframework_matches and not require_8bit:
             return sorted(
                 exact_non_abstractframework_matches,
-                key=lambda p: (target_rank.get(p.target, len(target_rank)), p.source_priority, p.repo_id),
+                key=lambda p: (
+                    target_rank.get(p.target, len(target_rank)),
+                    p.source_priority,
+                    p.repo_id,
+                ),
             )[0]
-        mlx_gen_matches = [
-            p
-            for p in presets
-            if _is_abstractframework_mlx_gen_preset(p)
-            and p.target in selected_targets
-            and (selected_engine is None or p.engine == selected_engine)
-            and matches(p)
-        ]
         exact_matches = [p for p in mlx_gen_matches if requested in _exact_repo_selectors(p)]
         if exact_matches:
             chosen = sorted(
                 exact_matches,
-                key=lambda p: (target_rank.get(p.target, len(target_rank)), p.source_priority, p.repo_id),
+                key=lambda p: (
+                    target_rank.get(p.target, len(target_rank)),
+                    p.source_priority,
+                    p.repo_id,
+                ),
             )[0]
             if bits is not None and int(chosen.quantization_bits or 0) != int(bits):
                 raise ValueError(
@@ -2504,9 +2618,27 @@ def find_model_preset(
                 else ""
             )
             raise ValueError(
-                f"{name!r} names several MLX-Gen packages and the catalog recommends none of them: "
-                f"name one of {available}" + (", or pass --bits" if bits is None else "") + f"{source}."
+                f"{name!r} names several {label} packages and the catalog recommends none of them: "
+                f"name one of {available}"
+                + (", or pass --bits" if bits is None else "")
+                + f"{source}."
             )
+        return None
+
+    if "mlx" in selected_targets and (
+        selected_engine is None or selected_engine in {"mlx-gen", "mflux"}
+    ):
+        chosen = _from_packages(_is_abstractframework_mlx_gen_preset, "MLX-Gen", always=True)
+        if chosen is not None:
+            return chosen
+    if "diffusers" in selected_targets and (
+        selected_engine is None or selected_engine == "diffusers"
+    ):
+        # The same rules where the Diffusers backend reads AbstractFramework packages (MiniMax-H3);
+        # a model without such a package keeps the general rules below.
+        chosen = _from_packages(_is_abstractframework_diffusers_preset, "Diffusers", always=False)
+        if chosen is not None:
+            return chosen
 
     def _sort_key(preset: VisionModelDownloadPreset) -> tuple[int, int, str]:
         return (target_rank.get(preset.target, len(target_rank)), preset.source_priority, preset.repo_id)
@@ -2561,6 +2693,19 @@ def find_model_preset(
         # This keeps platform-aware catalog defaults while still allowing exact
         # repo ids to resolve to their unique curated preset on non-default hosts.
         possible_targets = sorted({p.target for p in any_engine_matches})
+        if len(possible_targets) > 1 and any(
+            _is_abstractframework_diffusers_preset(p) for p in any_engine_matches
+        ):
+            # The same repositories listed for two engines (MiniMax-H3) are one set of packages:
+            # the host's first target among them stands for the model.
+            repositories = {
+                frozenset(p.repo_id for p in any_engine_matches if p.target == t)
+                for t in possible_targets
+            }
+            if len(repositories) == 1:
+                possible_targets = [
+                    min(possible_targets, key=lambda t: target_rank.get(t, len(target_rank)))
+                ]
         if len(possible_targets) == 1:
             fallback_target = possible_targets[0]
             fallback = [p for p in any_engine_matches if p.target == fallback_target]
@@ -2748,11 +2893,12 @@ def download_command(repo_id: str, *, engine: Optional[str] = None, base_model: 
         engines = ", ".join(sorted({p.engine for p in in_catalog}))
         raise ValueError(f"The catalog lists {repo} for {engines}, not for {wanted_engine}.")
     if base_model is not None:
-        if not listed or listed[0].engine != "mlx-gen":
-            raise ValueError(f"--base-model names an MLX-Gen schedule; {repo} is not an MLX-Gen package of the catalog.")
-        from .backends.mflux import mlx_gen_package_schedule
-
-        base_model = mlx_gen_package_schedule(listed[0], base_model)
+        if not listed or not package_schedules(listed[0]):
+            raise ValueError(
+                f"--base-model names a schedule of an MLX-Gen package or of MiniMax-H3; {repo} is not a "
+                "catalog package with schedules."
+            )
+        base_model = package_schedule(listed[0], base_model)
     widths = sorted({int(p.quantization_bits) for p in listed if p.quantization_bits in (1, 2, 4, 8, 16)})
     forms: List[Tuple[str, ...]] = [(), ("--allow-non-8bit",), *[("--bits", str(w)) for w in widths]]
     if wanted_engine is not None:
@@ -3013,14 +3159,18 @@ def _plan_hub_download(
                 _hub_unavailable_reason(e, repo_id, gated=bool(access), license_name=license_name, revision=commit or None),
                 access,
             )
-        keep = set(
-            diffusers_download_files(
-                [str(s.rfilename) for s in selected],
-                components=model_index_components(index),
-                variant=_diffusers_backend_variant(),
+        components = model_index_components(index)
+        # An index that names no `[library, class]` component is a modular one (MiniMax-H3): the
+        # trim cannot read it, so the preset's own patterns select the files.
+        if components:
+            keep = set(
+                diffusers_download_files(
+                    [str(s.rfilename) for s in selected],
+                    components=components,
+                    variant=_diffusers_backend_variant(),
+                )
             )
-        )
-        selected = [s for s in selected if str(s.rfilename) in keep]
+            selected = [s for s in selected if str(s.rfilename) in keep]
     if not commit:
         return unlisted("the listing gives no commit", access)
     unsized = [str(s.rfilename) for s in selected if getattr(s, "size", None) is None]
@@ -3356,25 +3506,33 @@ def _bundle_parts(preset: VisionModelDownloadPreset, *, token: Optional[str]) ->
 def _schedule_adapter_part(
     preset: VisionModelDownloadPreset, base_model: Optional[str], *, token: Optional[str]
 ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[DownloadPart]]:
-    """(schedule, adapter, path where mlx-gen finds it, part to fetch it) for `download --base-model`.
+    """(schedule, adapter, path where the engine finds it, part to fetch it) for `download --base-model`.
 
-    The adapter is fetched into huggingface_hub's own cache, one of the two places mlx-gen resolves a
-    Hugging Face adapter from (its LoRA cache is the other)."""
+    The adapter is fetched into huggingface_hub's own cache: one of the two places mlx-gen resolves a
+    Hugging Face adapter from (its LoRA cache is the other), and where the MiniMax-H3 torch pipeline
+    looks for its Turbo adapter."""
 
     if base_model is None:
         return None, None, None, None
-    if not preset.in_catalog or str(preset.engine) != "mlx-gen":
-        what = f"a {preset.engine} package" if preset.in_catalog else "not in the AbstractVision catalog"
-        raise ValueError(f"--base-model names an MLX-Gen schedule; {preset.repo_id} is {what}.")
-    from .backends.mflux import mlx_gen_package_schedule, resolve_mlx_gen_schedule_adapter
+    if not preset.in_catalog or not (
+        str(preset.engine) == "mlx-gen" or _is_minimax_h3_diffusers_preset(preset)
+    ):
+        what = (
+            f"a {preset.engine} package"
+            if preset.in_catalog
+            else "not in the AbstractVision catalog"
+        )
+        raise ValueError(
+            f"--base-model names a schedule of an MLX-Gen package or of MiniMax-H3; {preset.repo_id} is {what}."
+        )
     from .errors import OptionalDependencyMissingError
 
     try:
-        schedule = mlx_gen_package_schedule(preset, base_model)
+        schedule = package_schedule(preset, base_model)
     except ValueError as e:
         raise ValueError(f"--base-model {e}") from None
     try:
-        resolved = resolve_mlx_gen_schedule_adapter(schedule)
+        resolved = resolve_schedule_adapter(preset, schedule)
     except OptionalDependencyMissingError as e:
         raise OptionalDependencyMissingError(
             f"--base-model {schedule}: the adapter a schedule loads is named by mlx-gen, which could not be "
@@ -3399,6 +3557,71 @@ def _schedule_adapter_part(
         license_name=license_name,
     )
     return schedule, adapter, None, DownloadPart(f"adapter ({schedule})", plan, (pattern,))
+
+
+def _is_minimax_h3_diffusers_preset(preset: VisionModelDownloadPreset) -> bool:
+    """A catalog repository of MiniMax-H3 as the Diffusers backend's torch pipeline reads it."""
+
+    return (
+        preset.in_catalog
+        and str(preset.engine) == "diffusers"
+        and str(preset.repo_id).strip().lower() in H3_MODEL_NAMES
+    )
+
+
+def package_schedules(preset: VisionModelDownloadPreset) -> tuple[str, ...]:
+    """The schedules (`base_model` values) a catalog package runs with; empty when it has none.
+
+    An MLX-Gen package's come from mlx-gen's catalog, MiniMax-H3's on the Diffusers backend from its
+    torch pipeline. Both name the same three for MiniMax-H3."""
+
+    if _is_minimax_h3_diffusers_preset(preset):
+        return tuple(H3_SCHEDULES)
+    if preset.in_catalog and str(preset.engine) == "mlx-gen":
+        from .backends.mflux import mlx_gen_schedules
+
+        return tuple(mlx_gen_schedules(preset.repo_id, preset.upstream_repo_id, preset.key))
+    return ()
+
+
+def package_schedule(preset: VisionModelDownloadPreset, base_model: Any) -> str:
+    """`base_model` as the schedule of the catalog package `preset` it names; ValueError naming the
+    package's schedules otherwise."""
+
+    if _is_minimax_h3_diffusers_preset(preset):
+        key = str(base_model or "").strip().lower()
+        if key not in H3_SCHEDULES:
+            raise ValueError(
+                f"{base_model!r} is not a schedule of {preset.repo_id}. Choose one of: {', '.join(H3_SCHEDULES)}."
+            )
+        return key
+    from .backends.mflux import mlx_gen_package_schedule
+
+    return mlx_gen_package_schedule(preset, base_model)
+
+
+def resolve_schedule_adapter(
+    preset: VisionModelDownloadPreset, schedule: str
+) -> tuple[str, str | None] | None:
+    """(adapter, local path) of the adapter a schedule of `preset` loads; None when it loads none.
+
+    The adapter is named `hf:<repository>/<file>`; the path is None when it is not cached. Nothing
+    is fetched."""
+
+    if _is_minimax_h3_diffusers_preset(preset):
+        adapter_file = H3_SCHEDULES[schedule].adapter_file
+        if adapter_file is None:
+            return None
+        try:
+            path = turbo_adapter_path(schedule)
+        except FileNotFoundError:
+            path = None
+        return f"hf:{TURBO_ADAPTER_REPO_ID}/{adapter_file}", (
+            str(path) if path is not None else None
+        )
+    from .backends.mflux import resolve_mlx_gen_schedule_adapter
+
+    return resolve_mlx_gen_schedule_adapter(schedule)
 
 
 def _adapter_hub_file(adapter: str) -> Tuple[str, str]:
@@ -3525,12 +3748,13 @@ def download_model_preset(
                 f"package needs: {snapshot}. Check that the repository is populated."
             )
     if plan.adapter is not None and plan.adapter_path is None:
-        from .backends.mflux import resolve_mlx_gen_schedule_adapter
-
-        resolved = resolve_mlx_gen_schedule_adapter(str(plan.base_model))
+        resolved = resolve_schedule_adapter(preset, str(plan.base_model))
         if not resolved or not resolved[1]:
+            engine = (
+                "mlx-gen" if str(preset.engine) == "mlx-gen" else "the MiniMax-H3 torch pipeline"
+            )
             raise RuntimeError(
-                f"The adapter {plan.adapter} was fetched into {_hub_library_cache()}, but mlx-gen does not find it "
+                f"The adapter {plan.adapter} was fetched into {_hub_library_cache()}, but {engine} does not find it "
                 "there; generation with that schedule will not load it."
             )
         say(f"adapter ({plan.base_model}): {resolved[1]}")

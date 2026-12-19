@@ -81,6 +81,10 @@ diffusers = [
   "peft>=0.10.0",
   # GGUF transformer loading in Diffusers.
   "gguf>=0.10.0",
+  # Carries an ffmpeg executable, for MP4 export on a host with none on PATH.
+  "imageio-ffmpeg>=0.5.1",
+  # The vendor Wan prompt cleaning imports it (Apache-2.0).
+  "ftfy>=6.0",
   "Pillow>=9.0",
 ]
 
@@ -120,6 +124,8 @@ apple = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
   "mlx-gen>=0.41.1,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
@@ -143,6 +149,8 @@ gpu = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "Pillow>=9.0",
 ]
 
@@ -160,6 +168,8 @@ huggingface = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "Pillow>=9.0",
 ]
 
@@ -177,6 +187,8 @@ local = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
   "Pillow>=9.0",
 ]
@@ -195,6 +207,8 @@ all = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
   "mlx-gen>=0.41.1,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
@@ -216,6 +230,8 @@ all-apple = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6",
   "mlx-gen>=0.41.1,<0.42.0; (platform_system == 'Darwin' or platform_system == 'Linux') and python_version >= '3.10'",
   "mlx>=0.32.4; platform_system == 'Darwin' and python_version >= '3.10'",
@@ -238,6 +254,8 @@ all-gpu = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "stable-diffusion-cpp-python>=0.4.2,<0.4.6; sys_platform != 'win32'",
   "Pillow>=9.0",
 ]
@@ -259,6 +277,8 @@ diffusers-dev = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "Pillow>=9.0",
 ]
 
@@ -276,6 +296,8 @@ huggingface-dev = [
   "einops>=0.7.0",
   "peft>=0.10.0",
   "gguf>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "Pillow>=9.0",
 ]
 
@@ -317,6 +339,8 @@ dev = [
   "protobuf>=3.20.0",
   "einops>=0.7.0",
   "peft>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "mkdocs>=1.5.0",
   "mkdocs-material>=9.0.0",
   "build>=1.0.0",

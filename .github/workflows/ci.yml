@@ -49,12 +49,14 @@ jobs:
         run: |
           python -m pip install -U pip
           python -m pip install -e ".[diffusers]"
+          # The MiniMax-H3 and Wan backend tests read the MP4 they produce back with PyAV.
+          python -m pip install av
       - name: Diffusers backend unit tests
         env:
           HF_HUB_OFFLINE: "1"
           TRANSFORMERS_OFFLINE: "1"
           DIFFUSERS_OFFLINE: "1"
-        run: python -m unittest tests.test_huggingface_diffusers_backend tests.test_diffusers_cuda_offload tests.test_diffusers_unload_releases_memory_unit tests.test_model_cache tests.test_flux3_torch_lora tests.test_flux3_torch_pipeline tests.test_flux3_diffusers_backend tests.test_flux3_catalog -q
+        run: python -m unittest tests.test_huggingface_diffusers_backend tests.test_diffusers_cuda_offload tests.test_diffusers_unload_releases_memory_unit tests.test_model_cache tests.test_flux3_torch_lora tests.test_flux3_torch_pipeline tests.test_flux3_diffusers_backend tests.test_flux3_catalog tests.test_minimax_h3_catalog tests.test_minimax_h3_diffusers_backend tests.test_packed_weights tests.test_minimax_h3_torch tests.test_wan_torch tests.test_wan_catalog tests.test_wan_diffusers_backend tests.test_flux2_torch tests.test_zimage_torch tests.test_ernie_torch tests.test_seedvr2_torch -q
 
   build:
     runs-on: ubuntu-latest

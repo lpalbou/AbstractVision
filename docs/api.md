@@ -153,10 +153,13 @@ Note: `allow_download=False` is the default. Pre-download model weights separate
 `upscale_image(...)`, `generate_video(...)`, and `image_to_video(...)` are part
 of the public API. MLX-Gen `0.40.3+` supports SeedVR2 `image_upscale`, Wan
 `text_to_video`, and first-frame `image_to_video`, including A14B task-specific
-checkpoints. Local Diffusers video remains experimental and disabled from the
-normal local surfaces. Generated MP4 outputs still require an `ffmpeg`
-executable on `PATH` whenever a backend returns frame sequences for local
-packaging.
+checkpoints. Local Diffusers video on vendor pipelines remains experimental and
+disabled from the normal local surfaces; MiniMax-H3 and Wan 2.2 run on NVIDIA
+cards through the Diffusers backend's own pipelines (see
+[Video with sound](#video-with-sound-minimax-h3) and
+[Wan 2.2 on the Diffusers backend](reference/backends.md#wan-22-a-pipeline-of-abstractvisions-own)). The Diffusers backend writes
+MP4 files with the `ffmpeg` on `PATH`, else with the one the `imageio-ffmpeg`
+package carries, else with PyAV.
 
 `ImageGenerationRequest` includes typed `control_image` and `control_strength`
 fields: a structure guide such as edges, sketch, or pose, not a source-image edit
@@ -414,6 +417,18 @@ registry task declares it.
 
 For TI2V-5B, use `flow_shift` directly when you need to override the route
 default. The bundled visual proof uses `832x480` with `flow_shift=3.0`.
+
+On NVIDIA cards the same three Wan 2.2 models run through
+`HuggingFaceDiffusersVisionBackend`, on a PyTorch pipeline of AbstractVision's
+own, with the request fields above: `negative_prompt`, `guidance_scale`,
+`guidance_2` (A14B), `flow_shift`, `fps`, `num_frames`, `steps`, `seed`, `width`,
+`height`, `lora_adapters` with their `target_role`, `memory_mode`, `cancel_event`
+and the progress callbacks. It applies the same per-model defaults, and letterboxes
+an `image_to_video` first frame onto the canvas in the same way. It differs in a
+few points: `image_to_video` needs a prompt, `max_sequence_length` and
+`vae_tiling` are refused, `quantize` is refused (a package runs at the width it is
+stored at), and `video_to_video` is not served. See
+[Wan 2.2 on the Diffusers backend](reference/backends.md#wan-22-a-pipeline-of-abstractvisions-own).
 
 Wan video defaults come from one per-model table,
 `WAN_VIDEO_DEFAULT_CANVASES` in
@@ -874,6 +889,14 @@ recommended 8-bit package (`--bits 4` or `--bits 16` the others), and
 `--base-model minimax-h3-turbo-544p` (or `minimax-h3-turbo`) also caches the
 Turbo adapter that schedule loads. `minimax-h3` loads no adapter. See
 [Downloads](reference/configuration.md#downloads).
+
+On NVIDIA cards the Diffusers backend serves the same model from the same
+repositories, on a PyTorch pipeline of AbstractVision's own: the same request
+fields, schedules (`HuggingFaceDiffusersBackendConfig(base_model=...)`) and
+three memory modes. It differs in a few points: a `guidance_scale` of 1.0 is
+accepted, `quantize` is refused, a Turbo schedule keeps its adapter beside the
+request's `lora_adapters`, and the soundtrack is always in the MP4. See
+[MiniMax-H3 on the Diffusers backend](reference/backends.md#minimax-h3-a-pipeline-of-abstractvisions-own).
 
 ## Host integration
 

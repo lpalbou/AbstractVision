@@ -414,7 +414,12 @@ class TestPackageSelection(unittest.TestCase):
                 for name, repo_id, target in (
                     ("stabilityai/stable-diffusion-xl-base-1.0", "stabilityai/stable-diffusion-xl-base-1.0", "diffusers"),
                     ("briaai/Fibo-Edit", "briaai/Fibo-Edit", "mlx"),
-                    ("AbstractFramework/wan2.2-t2v-a14b-diffusers-bf16", "AbstractFramework/wan2.2-t2v-a14b-diffusers-bf16", "mlx"),
+                    # A package both engines read is one repository; the host's engine names its row.
+                    (
+                        "AbstractFramework/wan2.2-t2v-a14b-diffusers-bf16",
+                        "AbstractFramework/wan2.2-t2v-a14b-diffusers-bf16",
+                        "mlx" if profile == "apple-silicon" else "diffusers",
+                    ),
                 ):
                     preset = md.select_download_preset(name)
                     self.assertEqual((preset.repo_id, preset.target), (repo_id, target), (profile, name))
@@ -493,10 +498,15 @@ class TestDownloadCommandOfARepository(unittest.TestCase):
             # The model id alone selects the recommended package, not the source repository.
             self.assertEqual(md.select_download_preset("MiniMaxAI/MiniMax-H3").repo_id, "AbstractFramework/minimax-h3-8bit")
         with patch.object(md, "local_model_profile", return_value="cuda"):
-            # Another host's target order leaves MLX out; the repository named exactly is still that repository.
+            # Another host's target order leaves MLX out: the repository named exactly is still that
+            # repository, as the Diffusers row the host runs, and the MLX-Gen row needs its provider named.
+            self.assertEqual(
+                md.download_command("MiniMaxAI/MiniMax-H3", engine="diffusers"),
+                "abstractvision download MiniMaxAI/MiniMax-H3 --allow-non-8bit",
+            )
             self.assertEqual(
                 md.download_command("MiniMaxAI/MiniMax-H3", engine="mlx-gen"),
-                "abstractvision download MiniMaxAI/MiniMax-H3 --allow-non-8bit",
+                "abstractvision download MiniMaxAI/MiniMax-H3 --provider mlx-gen",
             )
 
     def test_every_command_selects_the_repository_it_names(self):
@@ -523,19 +533,21 @@ class TestDownloadCommandOfARepository(unittest.TestCase):
                     self.assertEqual((chosen.repo_id, chosen.engine), (preset.repo_id, preset.engine), command)
 
     def test_an_engine_the_catalog_does_not_list_the_repository_for_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "lists MiniMaxAI/MiniMax-H3 for mlx-gen, not for diffusers"):
-            md.download_command("MiniMaxAI/MiniMax-H3", engine="diffusers")
+        package = "AbstractFramework/flux-3-image-klein-8bit"
+        with self.assertRaisesRegex(ValueError, f"lists {package} for mlx-gen, not for diffusers"):
+            md.download_command(package, engine="diffusers")
         # A repository outside the catalog is fetched whole, whatever engine loads it.
         self.assertEqual(md.download_command("someone/not-in-the-catalog", engine="diffusers"),
                          "abstractvision download someone/not-in-the-catalog")
 
     def test_a_schedule_is_appended_and_checked(self):
-        self.assertEqual(
-            md.download_command("MiniMaxAI/MiniMax-H3", engine="mlx-gen", base_model="minimax-h3-turbo-544p"),
-            "abstractvision download MiniMaxAI/MiniMax-H3 --allow-non-8bit --base-model minimax-h3-turbo-544p",
-        )
-        with self.assertRaisesRegex(ValueError, "not a schedule of AbstractFramework/minimax-h3-8bit"):
-            md.download_command("AbstractFramework/minimax-h3-8bit", base_model="flux2-klein-4b")
+        with patch.object(md, "local_model_profile", return_value="apple-silicon"):
+            self.assertEqual(
+                md.download_command("MiniMaxAI/MiniMax-H3", engine="mlx-gen", base_model="minimax-h3-turbo-544p"),
+                "abstractvision download MiniMaxAI/MiniMax-H3 --allow-non-8bit --base-model minimax-h3-turbo-544p",
+            )
+            with self.assertRaisesRegex(ValueError, "not a schedule of AbstractFramework/minimax-h3-8bit"):
+                md.download_command("AbstractFramework/minimax-h3-8bit", base_model="flux2-klein-4b")
 
 
 class TestCatalogAccessFacts(unittest.TestCase):
@@ -1239,10 +1251,16 @@ class TestGenerationNeverDownloads(unittest.TestCase):
     def test_the_refusal_names_the_catalog_licence_and_points_to_the_explicit_download(self):
         from abstractvision.backends.mflux import _explicit_download_note
 
-        note = _explicit_download_note("AbstractFramework/minimax-h3-8bit", "minimax-h3")
+        # On Apple silicon the package's name alone selects its MLX-Gen row; where the host's target order
+        # has no MLX, the command names the provider.
+        with patch.object(md, "local_model_profile", return_value="apple-silicon"):
+            note = _explicit_download_note("AbstractFramework/minimax-h3-8bit", "minimax-h3")
         self.assertIn("MiniMaxAI/MiniMax-H3 weights are never downloaded during generation", note)
         self.assertIn("(MiniMax H3 Community License)", note)
         self.assertIn("`abstractvision download AbstractFramework/minimax-h3-8bit`", note)
+        with patch.object(md, "local_model_profile", return_value="cuda"):
+            note = _explicit_download_note("AbstractFramework/minimax-h3-8bit", "minimax-h3")
+        self.assertIn("`abstractvision download AbstractFramework/minimax-h3-8bit --provider mlx-gen`", note)
         self.assertEqual(_explicit_download_note("AbstractFramework/flux.2-klein-4b-8bit", "flux2-klein-4b"), "")
         try:
             import mflux.models.common.config  # noqa: F401
@@ -1361,7 +1379,7 @@ class TestListings(unittest.TestCase):
         rc, out = _run_cli(["show-model", "MiniMaxAI/MiniMax-H3", "--json"])
         self.assertEqual(rc, 0)
         model = json.loads(out)
-        downloads = {d["repo_id"]: d for d in model["downloads"]}
+        downloads = {d["repo_id"]: d for d in model["downloads"] if d["engine"] == "mlx-gen"}
         package = downloads["AbstractFramework/minimax-h3-8bit"]
         self.assertEqual(package["cache"], "cached")
         self.assertEqual(package["cache_bytes"], 3 * GIB)
@@ -1691,12 +1709,25 @@ class TestWithoutOptionalDependencies(unittest.TestCase):
                     self.assertIn(done.returncode, (0, 1), done.stderr[-500:])
 
     def test_a_schedule_without_mlx_gen_names_what_is_missing_and_fetches_nothing(self):
+        """The MLX-Gen row of a MiniMax-H3 repository, with a schedule, on a host without mlx-gen: the
+        command names what is missing and fetches nothing. Apple silicon selects that row by name; on
+        every other host the name selects the Diffusers row (the Diffusers backend runs the schedule
+        there), so the MLX-Gen row is reached with `--provider mlx-gen`."""
+        on_apple = md.local_model_profile() == "apple-silicon"
         for argv in self.COMMANDS[:2]:
-            done = self._run(("mflux", "mlxgen"), argv)
+            done = self._run(("mflux", "mlxgen"), argv if on_apple else [*argv, "--provider", "mlx-gen"])
             self.assertEqual(done.returncode, 1, done.stderr[-500:])
             self.assertIn("is named by mlx-gen, which could not be imported here", done.stderr)
             self.assertIn('pip install "abstractvision[mlx-gen]"', done.stderr)
             self.assertIn("Nothing was downloaded.", done.stderr)
+        if not on_apple:
+            # The name alone: the Diffusers row, with the schedule's adapter planned, and no mlx-gen needed.
+            done = self._run(("mflux", "mlxgen"), self.COMMANDS[0])
+            self.assertEqual(done.returncode, 0, done.stderr[-500:])
+            self.assertIn("engine: diffusers", done.stdout)
+            self.assertIn("adapter (minimax-h3-turbo-544p): lightx2v/Minimax-h3-Turbo", done.stdout)
+            self.assertIn("dry run: nothing was downloaded", done.stdout)
+            self.assertNotIn("Traceback", done.stderr)
 
     def test_what_is_missing_is_named_from_the_import_error(self):
         cases = [(("huggingface_hub",), "huggingface_hub is not installed; install it with")]

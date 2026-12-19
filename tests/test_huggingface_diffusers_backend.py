@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -1107,6 +1108,45 @@ class TestHuggingFaceDiffusersVisionBackend(unittest.TestCase):
             models = backend.list_provider_models(task="image_to_image")
 
         self.assertFalse(any(model.id == "qwen-image-edit-2511-gguf" for model in models))
+
+    def test_a_discovered_folder_is_listed_for_what_its_content_runs_here(self):
+        """A cached MLX-Gen image package is listed, with its family's tasks (SeedVR2 restores
+        images), on NVIDIA hosts only, where the pipelines of our own run it; a MiniMax-H3 or Wan
+        folder likewise; any other snapshot keeps the vendor pipelines' image tasks."""
+        from abstractvision import model_downloads as md
+        from abstractvision.backends import huggingface_diffusers as hd
+        from abstractvision.backends import image_packages
+        from abstractvision.backends.huggingface_diffusers import (
+            HuggingFaceDiffusersBackendConfig,
+            HuggingFaceDiffusersVisionBackend,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            backend = HuggingFaceDiffusersVisionBackend(
+                config=HuggingFaceDiffusersBackendConfig(
+                    model_id="runwayml/stable-diffusion-v1-5",
+                    device="auto",
+                    cache_dir=td,
+                    allow_download=False,
+                )
+            )
+            folder = Path(td) / "package"
+            folder.mkdir()
+            for profile, family, video, expected in (
+                ("cuda", "seedvr2", (), ["image_upscale"]),
+                ("cuda", "flux2", (), ["image_to_image", "text_to_image"]),
+                ("cuda", "zimage", (), ["text_to_image"]),
+                ("cpu", "seedvr2", (), []),
+                ("apple-silicon", "flux2", (), []),
+                ("cuda", None, ("text_to_video",), ["text_to_video"]),
+                ("cpu", None, ("text_to_video",), []),
+                ("cpu", None, (), ["image_to_image", "text_to_image"]),
+            ):
+                with self.subTest(profile=profile, family=family, video=video):
+                    with mock.patch.object(md, "local_model_profile", return_value=profile), mock.patch.object(
+                        image_packages, "package_family", return_value=family
+                    ), mock.patch.object(hd.HuggingFaceDiffusersVisionBackend, "_own_video_tasks", return_value=video):
+                        self.assertEqual(backend._discovered_model_tasks(str(folder)), expected)
 
     def test_generate_image_does_not_auto_retry_on_invalid_cast_warning(self):
         from abstractvision.backends.huggingface_diffusers import HuggingFaceDiffusersBackendConfig, HuggingFaceDiffusersVisionBackend

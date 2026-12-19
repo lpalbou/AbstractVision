@@ -29,7 +29,9 @@ from .model_cache import (
     hf_snapshot_missing_indexed_weight_files,
     is_diffusers_snapshot,
     is_flux3_snapshot,
+    is_minimax_h3_snapshot,
     iter_hf_repo_snapshots,
+    minimax_h3_snapshot_missing_files,
     snapshot_meets,
 )
 from .model_downloads import (
@@ -44,7 +46,7 @@ from .model_downloads import (
 )
 
 _REQUIREMENT_GAPS = {
-    is_diffusers_snapshot: "no model_index.json (and not a FLUX.3 snapshot)",
+    is_diffusers_snapshot: "no model_index.json (and not a FLUX.3 or MiniMax-H3 snapshot)",
 }
 
 
@@ -55,7 +57,8 @@ class LocalCacheState:
     `gaps` are what the look can see is missing: partial `.incomplete` files, snapshot links whose
     content is gone, weight shards an index names, pipeline components `model_index.json` names whose
     folder the preset's patterns name (`components_named_by_patterns`), each part of
-    `Flux3Defaults.SNAPSHOT_FILES` a FLUX.3 snapshot lacks, or no weight file at all. No gap does not prove the snapshot holds every file the package selects:
+    `Flux3Defaults.SNAPSHOT_FILES` a FLUX.3 snapshot lacks (of `MINIMAX_H3_SNAPSHOT_FILES` for a
+    MiniMax-H3 one read by the Diffusers backend), or no weight file at all. No gap does not prove the snapshot holds every file the package selects:
     only the Hub listing (`download`, `download --dry-run`) can tell that."""
 
     repo_id: str
@@ -185,8 +188,16 @@ def _snapshot_gaps(preset: VisionModelDownloadPreset, snapshot: Path) -> Tuple[s
     flux3_missing = flux3_snapshot_missing_files(snapshot) if is_flux3_snapshot(snapshot) else []
     gaps.extend(f"no {pattern}" for pattern in flux3_missing)
     required_files, require_weight_files = snapshot_requirements_for_preset(preset)
+    # A MiniMax-H3 folder names the parts the torch pipeline needs, on the rows that pipeline reads
+    # (MLX-Gen judges its own rows).
+    h3_missing = (
+        minimax_h3_snapshot_missing_files(snapshot)
+        if is_diffusers_snapshot in required_files and is_minimax_h3_snapshot(snapshot)
+        else []
+    )
+    gaps.extend(f"no {pattern}" for pattern in h3_missing)
     for requirement in required_files:
-        if flux3_missing and requirement is is_diffusers_snapshot:
+        if (flux3_missing or h3_missing) and requirement is is_diffusers_snapshot:
             continue
         if not snapshot_meets(snapshot, requirement):
             gaps.append(_REQUIREMENT_GAPS.get(requirement, f"no {requirement}"))

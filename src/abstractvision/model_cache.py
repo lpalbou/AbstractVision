@@ -8,8 +8,23 @@ from pathlib import Path
 from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
 
 from .backends.flux3_defaults import Flux3Defaults
+from .backends.minimax_h3_torch import is_h3_folder
 
 DEFAULT_LEGACY_MODEL_ROOT = Path("~/models")
+
+# What a MiniMax-H3 folder (the released snapshot, or a package made from it) must hold to load,
+# as glob patterns relative to the folder.
+MINIMAX_H3_SNAPSHOT_FILES: tuple[str, ...] = (
+    "transformer/config.json",
+    "transformer/*.safetensors",
+    "text_encoder/config.json",
+    "text_encoder/*.safetensors",
+    "vae/config.json",
+    "vae/*.safetensors",
+    "audio_vae/config.json",
+    "audio_vae/*.safetensors",
+    "tokenizer/tokenizer.json",
+)
 
 
 # A `required_files` entry: a glob of files that must exist in the snapshot, or a test of the
@@ -434,15 +449,43 @@ def flux3_snapshot_missing_files(snapshot_dir: Path | str) -> List[str]:
     return [pattern for pattern in Flux3Defaults.SNAPSHOT_FILES if not snapshot_meets(snapshot, pattern)]
 
 
+def is_minimax_h3_snapshot(snapshot_dir: Path | str) -> bool:
+    """Whether a folder holds MiniMax-H3, the released snapshot or a package made from it, by its
+    content: its `transformer/config.json` names MiniMax-H3's transformer class. The folder's name
+    plays no part."""
+
+    return is_h3_folder(_expand_path(snapshot_dir))
+
+
+def minimax_h3_snapshot_missing_files(snapshot_dir: Path | str) -> list[str]:
+    """The patterns of `MINIMAX_H3_SNAPSHOT_FILES` a MiniMax-H3 folder holds no file for, in that
+    order; empty for a complete one."""
+
+    snapshot = _expand_path(snapshot_dir)
+    return [
+        pattern for pattern in MINIMAX_H3_SNAPSHOT_FILES if not snapshot_meets(snapshot, pattern)
+    ]
+
+
 def is_diffusers_snapshot(snapshot_dir: Path | str) -> bool:
     """Whether the Diffusers backend loads a folder: a FLUX.3 snapshot (`is_flux3_snapshot`) holding
-    every file of `Flux3Defaults.SNAPSHOT_FILES`, or a classic pipeline snapshot (`model_index.json`).
-    A modular index alone does not make one: only FLUX.3 has a load path here. Usable as a
-    `required_files` entry."""
+    every file of `Flux3Defaults.SNAPSHOT_FILES`, a MiniMax-H3 folder (`is_minimax_h3_snapshot`)
+    holding every file of `MINIMAX_H3_SNAPSHOT_FILES`, or a classic pipeline snapshot
+    (`model_index.json`). A modular index alone does not make one: only FLUX.3 and MiniMax-H3 have
+    a load path here. Usable as a `required_files` entry."""
 
     snapshot = _expand_path(snapshot_dir)
     if is_flux3_snapshot(snapshot):
         return not flux3_snapshot_missing_files(snapshot)
+    if is_minimax_h3_snapshot(snapshot):
+        return not minimax_h3_snapshot_missing_files(snapshot)
+    # An MLX-Gen image package (FLUX.2 [klein], Z-Image, ERNIE-Image; no model_index.json): the
+    # pipelines on `packaged_image_torch` load it.
+    from .backends.image_packages import missing_files as image_package_missing_files
+    from .backends.image_packages import package_family
+
+    if package_family(snapshot) is not None:
+        return not image_package_missing_files(snapshot)
     return (snapshot / "model_index.json").is_file()
 
 

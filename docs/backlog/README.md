@@ -31,9 +31,9 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 
 ### Current inventory
 
-- Planned: 6 items
-- Proposed: 22 items
-- Completed: 27 items
+- Planned: 7 items
+- Proposed: 27 items
+- Completed: 30 items
 - Deprecated: 2 items
 
 ### Current planned items
@@ -44,6 +44,7 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 - `docs/backlog/planned/029_loaded_model_records_follow_backend_truth.md`
 - `docs/backlog/planned/030_gpu_parity_with_mlx_gen.md`
 - `docs/backlog/planned/0025_cloud_image_models_and_aliases_in_the_model_registry.md`
+- `docs/backlog/planned/063_finish_and_publish_the_0_3_41_release.md`
 
 ### Current proposed items
 
@@ -69,10 +70,15 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 - `docs/backlog/proposed/052_vendor_diffusers_lora_deltas_survive_a_change_of_set.md`
 - `docs/backlog/proposed/053_capability_asset_override_variables_are_never_read.md`
 - `docs/backlog/proposed/054_flux3_torch_scale_change_without_a_snapshot_read.md`
+- `docs/backlog/proposed/057_video_on_nvidia_validation_still_open.md`
+- `docs/backlog/proposed/058_block_parallel_engine_for_other_transformers.md`
+- `docs/backlog/proposed/060_flux2_klein_package_text_encoder_precision.md`
+- `docs/backlog/proposed/061_ernie_image_turbo_4bit_package_holds_8bit_weights.md`
+- `docs/backlog/proposed/062_two_cards_for_image_models.md`
 
 ### Latest completed item
 
-- `docs/backlog/completed/051_flux3_lora_adapters_and_exact_package_ids.md`
+- `docs/backlog/completed/059_abstractframework_packages_as_the_default_on_nvidia.md`
 
 ---
 
