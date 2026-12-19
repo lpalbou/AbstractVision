@@ -22,6 +22,7 @@ from .backends import (
     StableDiffusionCppBackendConfig,
     StableDiffusionCppVisionBackend,
 )
+from .backends.minimax_h3_torch import H3_SCHEDULES
 from .errors import OptionalDependencyMissingError
 from .lora_adapters import resolve_request_lora_adapters
 from .model_capabilities import VisionModelCapabilitiesRegistry
@@ -40,9 +41,12 @@ from .model_downloads import (
     MacOSGGUFUnsupportedError,
     model_presets,
     normalize_model_engine,
+    package_schedule,
+    package_schedules,
     plan_model_preset_download,
     resolve_hf_token,
     resolve_model_target_and_engine,
+    resolve_schedule_adapter,
     resolve_sdcpp_model_selection,
     select_download_preset,
 )
@@ -358,21 +362,27 @@ def _resolve_cached_diffusers_model_id(model_id: str) -> str:
 # variable or base URL is given: FLUX.2 [klein] 4B in 8 bits on the machine's own engine.
 LOCAL_DEFAULT_MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 LOCAL_DEFAULT_MLX_GEN_MODEL_ID = "AbstractFramework/flux.2-klein-4b-8bit"
+# On an NVIDIA card the Diffusers backend runs the same 8-bit package (`flux2_torch`).
+LOCAL_DEFAULT_CUDA_MODEL_ID = "AbstractFramework/flux.2-klein-4b-8bit"
 
 
 def default_local_provider(profile: Optional[str] = None) -> str:
-    """The local engine for this machine: ``mlx-gen`` on Apple silicon, ``sdcpp`` (the Q8_0 GGUF
-    through stable-diffusion.cpp) on an NVIDIA card, ``diffusers`` on the processor."""
+    """The local engine for this machine: ``mlx-gen`` on Apple silicon, ``diffusers`` on an NVIDIA
+    card (the AbstractFramework 8-bit package on a pipeline of AbstractVision's own) and on the
+    processor (the official repository)."""
     profile = str(profile or local_model_profile()).strip().lower()
     if profile == "apple-silicon":
         return "mlx-gen"
-    if profile == "cuda":
-        return "sdcpp"
     return "diffusers"
 
 
-def default_local_model_id(provider_kind: str) -> str:
-    return LOCAL_DEFAULT_MLX_GEN_MODEL_ID if provider_kind == "mlx-gen" else LOCAL_DEFAULT_MODEL_ID
+def default_local_model_id(provider_kind: str, profile: Optional[str] = None) -> str:
+    if provider_kind == "mlx-gen":
+        return LOCAL_DEFAULT_MLX_GEN_MODEL_ID
+    profile = str(profile or local_model_profile()).strip().lower()
+    if provider_kind == "diffusers" and profile == "cuda":
+        return LOCAL_DEFAULT_CUDA_MODEL_ID
+    return LOCAL_DEFAULT_MODEL_ID
 
 
 def _local_default_download_command(provider_kind: str) -> str:
@@ -462,6 +472,8 @@ def _build_manager_from_args(args: argparse.Namespace) -> VisionManager:
                 torch_dtype=str(getattr(args, "diffusers_torch_dtype", None) or "") or None,
                 allow_download=bool(getattr(args, "diffusers_allow_download", False)),
                 auto_retry_fp32=bool(getattr(args, "diffusers_auto_retry_fp32", True)),
+                # Read by the MiniMax-H3 route only: its schedule.
+                base_model=str(getattr(args, "mflux_base_model", None) or "") or None,
             )
         )
     elif provider_kind in {
@@ -605,6 +617,13 @@ def _cmd_show_model(args: argparse.Namespace) -> int:
     downloads = entry["downloads"]
     mlx_gen_repos = [dl.repo_id for dl in spec.downloads if str(dl.engine) == "mlx-gen"]
     schedules = _schedule_adapters(spec.model_id, *mlx_gen_repos) if mlx_gen_repos else []
+    if not schedules:
+        # Without mlx-gen, the schedules of a package the Diffusers backend runs (MiniMax-H3).
+        for dl in spec.downloads:
+            preset = catalog_download_preset(dl.repo_id, target=dl.target, engine=dl.engine)
+            if preset is not None and str(dl.engine) == "diffusers" and package_schedules(preset):
+                schedules = _preset_schedule_adapters(preset)
+                break
     if bool(getattr(args, "json", False)):
         if schedules:
             entry["schedules"] = schedules
@@ -771,6 +790,28 @@ def _memory_peak_lines(status: Dict[str, Any]) -> List[str]:
             "smallest memory mlx-gen tested: " + ", ".join(f"{mode} {gb} GB" for mode, gb in smallest.items())
         )
     return lines
+
+
+def _preset_schedule_adapters(preset: Any) -> list[dict[str, Any]]:
+    """Each schedule of a catalog package, with the adapter it loads and its cached path.
+
+    Empty when the package has no schedule, none of them loads an adapter, or its engine cannot
+    name them here (mlx-gen is not installed)."""
+
+    try:
+        out: list[dict[str, Any]] = []
+        for schedule in package_schedules(preset):
+            resolved = resolve_schedule_adapter(preset, schedule)
+            out.append(
+                {
+                    "base_model": schedule,
+                    "adapter": resolved[0] if resolved else None,
+                    "adapter_path": resolved[1] if resolved else None,
+                }
+            )
+    except Exception:
+        return []
+    return out if any(item["adapter"] for item in out) else []
 
 
 def _schedule_adapters(*selectors: Any) -> List[Dict[str, Any]]:
@@ -1026,6 +1067,25 @@ def _mlx_gen_runtime_task_specs(model_ids: Sequence[str], task: Optional[str] = 
     return out
 
 
+def _is_package_row(preset: Any) -> bool:
+    """An AbstractFramework package, as a row of the engine that runs it: MLX-Gen, or the Diffusers
+    backend where a PyTorch pipeline of its own reads the same repository (MiniMax-H3)."""
+
+    return preset.source == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE and (preset.target, preset.engine) in {
+        ("mlx", "mlx-gen"),
+        ("diffusers", "diffusers"),
+    }
+
+
+def _catalog_row_model_id(preset: Any) -> str:
+    """The id a catalog row is listed under: a package is a model of its own, any other row is the
+    model it downloads."""
+
+    if _is_package_row(preset):
+        return str(preset.repo_id)
+    return str(preset.upstream_repo_id or preset.repo_id)
+
+
 def _cmd_model_catalog(args: argparse.Namespace) -> int:
     """List capability models that have curated download presets."""
 
@@ -1071,6 +1131,7 @@ def _cmd_model_catalog(args: argparse.Namespace) -> int:
                     and p.engine in {"mflux", "mlx-gen"}
                     and p.quantization_bits in {1, 2, 4, 8}
                 )
+                or (_is_package_row(p) and p.quantization_bits in {1, 2, 4, 8})
             ]
             if quantized:
                 filtered.extend(sorted(quantized, key=lambda p: (p.source_priority, p.repo_id)))
@@ -1090,27 +1151,12 @@ def _cmd_model_catalog(args: argparse.Namespace) -> int:
         return statuses[key]
 
     runtime_route_specs = _mlx_gen_runtime_task_specs(
-        [
-            (
-                str(p.repo_id)
-                if p.target == "mlx"
-                and p.engine == "mlx-gen"
-                and p.source == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
-                else str(p.upstream_repo_id or p.repo_id)
-            )
-            for p in presets
-        ],
+        [_catalog_row_model_id(p) for p in presets],
         task=task or None,
     )
     for preset in presets:
         registry_model_id = str(preset.upstream_repo_id or preset.repo_id)
-        model_id = (
-            str(preset.repo_id)
-            if preset.target == "mlx"
-            and preset.engine == "mlx-gen"
-            and preset.source == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
-            else registry_model_id
-        )
+        model_id = _catalog_row_model_id(preset)
         try:
             spec = reg.get(registry_model_id)
             supported_tasks = _runtime_supported_tasks_for_catalog_preset(
@@ -1170,29 +1216,9 @@ def _cmd_model_catalog(args: argparse.Namespace) -> int:
 
     if bool(getattr(args, "json", False)):
         out: List[Dict[str, Any]] = []
-        json_ids = {
-            (
-                str(p.repo_id)
-                if p.target == "mlx"
-                and p.engine == "mlx-gen"
-                and p.source == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
-                else str(p.upstream_repo_id or p.repo_id)
-            )
-            for p in presets
-        }
+        json_ids = {_catalog_row_model_id(p) for p in presets}
         for model_id in sorted(json_ids):
-            matching_presets = [
-                p
-                for p in presets
-                if (
-                    str(p.repo_id)
-                    if p.target == "mlx"
-                    and p.engine == "mlx-gen"
-                    and p.source == ABSTRACTFRAMEWORK_MLX_GEN_SOURCE
-                    else str(p.upstream_repo_id or p.repo_id)
-                )
-                == model_id
-            ]
+            matching_presets = [p for p in presets if _catalog_row_model_id(p) == model_id]
             registry_model_id = (
                 str((matching_presets[0].upstream_repo_id or matching_presets[0].repo_id))
                 if matching_presets
@@ -1399,10 +1425,8 @@ def _download_preset(
 def _schedule_adapter_hints(preset: Any) -> List[str]:
     """For a model with schedules that load an adapter, how to fetch it (and whether it is cached)."""
 
-    if str(preset.engine) != "mlx-gen":
-        return []
     lines = []
-    for item in _schedule_adapters(preset.repo_id, preset.upstream_repo_id, preset.key):
+    for item in _preset_schedule_adapters(preset):
         if item["adapter"] is None:
             continue
         if item["adapter_path"]:
@@ -1538,10 +1562,8 @@ def _cmd_download_model(args: argparse.Namespace) -> int:
         item = preset.to_dict()
         item["snapshot_dir"] = str(path)
         if schedule is not None:
-            from .backends.mflux import mlx_gen_package_schedule, resolve_mlx_gen_schedule_adapter
-
-            item["base_model"] = mlx_gen_package_schedule(preset, schedule)
-            resolved_adapter = resolve_mlx_gen_schedule_adapter(item["base_model"])
+            item["base_model"] = package_schedule(preset, schedule)
+            resolved_adapter = resolve_schedule_adapter(preset, item["base_model"])
             item["adapter"], item["adapter_path"] = resolved_adapter or (None, None)
         elif not json_mode:
             for hint in _schedule_adapter_hints(preset):
@@ -1808,7 +1830,8 @@ def _cmd_upscale(args: argparse.Namespace) -> int:
         _env("ABSTRACTVISION_PROVIDER"),
         _env("ABSTRACTVISION_BACKEND"),
     ):
-        setattr(args, "provider", "mlx-gen")
+        # SeedVR2 runs on MLX-Gen, and on an NVIDIA card on the Diffusers backend (`seedvr2_torch`).
+        setattr(args, "provider", "diffusers" if local_model_profile() == "cuda" else "mlx-gen")
     if not _first_nonempty(
         getattr(args, "model", None),
         getattr(args, "model_id", None),
@@ -2164,6 +2187,7 @@ def _repl_help() -> str:
         "  /backend openai <base_url> [api_key] [model_id]\n"
         "  /backend diffusers <model_id_or_path> [device] [torch_dtype]\n"
         "      default model: runwayml/stable-diffusion-v1-5\n"
+        "      MiniMax-H3 (NVIDIA): add its schedule, e.g. /backend diffusers AbstractFramework/minimax-h3-8bit minimax-h3-turbo-544p\n"
         "      cache-only by default; set ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1 to permit downloads\n"
         "  /backend sdcpp <model_key|model.gguf|model.safetensors> [sd_cli_path]\n"
         "  /backend sdcpp <diffusion_model.gguf> <vae.safetensors> <llm.gguf> [sd_cli_path]\n"
@@ -2183,8 +2207,9 @@ def _repl_help() -> str:
         "  /t2i <prompt...> [--width N --height N --steps N --seed N --guidance-scale F --negative-prompt ... --control-image path --control-strength F] [--open]\n"
         "      (--control-image runs on MLX-Gen's AbstractFramework/qwen-image-8bit only; other models refuse it)\n"
         "  /i2i --image path <prompt...> [--reference-image path ... --mask path --steps N --seed N --guidance-scale F --negative-prompt ...] [--open]\n"
-        "  /t2v <prompt...> [--width N --height N --fps N --num-frames N --max-sequence-length N --steps N --seed N --guidance-scale F --guidance-2 F --negative-prompt ...] [--open] [--no-progress]\n"
-        "  /i2v --image path [prompt...] [--width N --height N --fps N --num-frames N --max-sequence-length N --steps N --seed N --guidance-scale F --guidance-2 F --negative-prompt ...] [--open] [--no-progress]\n"
+        "  /t2v <prompt...> [--width N --height N --fps N --num-frames N --max-sequence-length N --steps N --seed N --guidance-scale F --guidance-2 F --flow-shift F --negative-prompt ...] [--open] [--no-progress]\n"
+        "  /i2v --image path [prompt...] [--width N --height N --fps N --num-frames N --max-sequence-length N --steps N --seed N --guidance-scale F --guidance-2 F --flow-shift F --negative-prompt ...] [--open] [--no-progress]\n"
+        "      MiniMax-H3 (video with sound) also takes --soundscape ... --music ... --audio-shift F and, last, --no-audio\n"
         "      extra flags are forwarded through request.extra\n"
         "\n"
         "Quick examples:\n"
@@ -2532,6 +2557,26 @@ def _add_batch_cli_flags(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _repl_video_options(flags: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    """The typed video options among a REPL command's flags, taken out of `extra`: the flow shift,
+    the soundtrack sections and shift of the routes that generate one, and `--no-audio` (a flag,
+    so the last word of the command or followed by another flag). A soundtrack section is the text
+    as typed, where `extra` would hold "no" or "1" as a boolean."""
+
+    options: dict[str, Any] = {}
+    for name in ("flow_shift", "audio_shift", "generate_audio"):
+        if name in extra:
+            options[name] = extra.pop(name)
+    for name in ("soundscape", "music"):
+        if name in extra:
+            extra.pop(name)
+            options[name] = flags.get(name)
+    if extra.get("no_audio") is True:
+        extra.pop("no_audio")
+        options["generate_audio"] = False
+    return options
+
+
 def _video_progress_enabled_from_flags(flags: Dict[str, Any]) -> bool:
     if bool(_coerce_scalar(flags.get("no_progress"))):
         return False
@@ -2647,6 +2692,7 @@ def _build_manager_from_state(state: _ReplState) -> VisionManager:
             str(state.diffusers_torch_dtype) if state.diffusers_torch_dtype else None,
             bool(state.diffusers_allow_download),
             bool(state.diffusers_auto_retry_fp32),
+            str(state.mflux_base_model) if state.mflux_base_model else None,
         )
         if state._cached_backend is not None and state._cached_backend_key == backend_key:
             backend = state._cached_backend
@@ -2659,6 +2705,8 @@ def _build_manager_from_state(state: _ReplState) -> VisionManager:
                 ),
                 allow_download=bool(state.diffusers_allow_download),
                 auto_retry_fp32=bool(state.diffusers_auto_retry_fp32),
+                # Read by the MiniMax-H3 route only: its schedule.
+                base_model=str(state.mflux_base_model) if state.mflux_base_model else None,
             )
             backend = HuggingFaceDiffusersVisionBackend(config=cfg)
             state._cached_backend = backend
@@ -2896,10 +2944,20 @@ def _cmd_repl(_: argparse.Namespace) -> int:
                     continue
                 if kind == "diffusers":
                     if len(args) < 2:
-                        print("Usage: /backend diffusers <model_id_or_path> [device] [torch_dtype]")
+                        print(
+                            "Usage: /backend diffusers <model_id_or_path> [device] [torch_dtype] "
+                            "[minimax_h3_schedule]"
+                        )
                         continue
                     state.backend_kind = "diffusers"
                     state.model_id = args[1]
+                    # A MiniMax-H3 schedule name after the model selects that schedule; without
+                    # one the schedule of an earlier command is dropped, as `/backend mlx-gen` does.
+                    schedules = [a for a in args[2:] if str(a).strip().lower() in H3_SCHEDULES]
+                    state.mflux_base_model = (
+                        str(schedules[-1]).strip().lower() if schedules else None
+                    )
+                    args = [*args[:2], *[a for a in args[2:] if a not in schedules]]
                     # Allow: /backend diffusers <model> [device] [torch_dtype]
                     # And also: /backend diffusers <model> <torch_dtype>  (keeps existing device)
                     dtype_tokens = {
@@ -3228,6 +3286,7 @@ def _cmd_repl(_: argparse.Namespace) -> int:
                         guidance_scale=_coerce_float(d.get("guidance_scale")),
                         guidance_2=_coerce_float(d.get("guidance_2")),
                         seed=_coerce_int(d.get("seed")),
+                        **_repl_video_options(d, extra),
                         extra=extra,
                     )
                 finally:
@@ -3301,6 +3360,7 @@ def _cmd_repl(_: argparse.Namespace) -> int:
                         guidance_scale=_coerce_float(d.get("guidance_scale")),
                         guidance_2=_coerce_float(d.get("guidance_2")),
                         seed=_coerce_int(d.get("seed")),
+                        **_repl_video_options(d, extra),
                         extra=extra,
                     )
                 finally:
@@ -3596,8 +3656,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--base-model",
         default=None,
         help=(
-            "MLX-Gen schedule to prepare: also fetches the adapter it loads, e.g. the MiniMax-H3 Turbo "
-            "schedules minimax-h3-turbo-544p and minimax-h3-turbo (minimax-h3 loads none)."
+            "Schedule to prepare (an MLX-Gen package, or MiniMax-H3 for the Diffusers backend): also fetches "
+            "the adapter it loads, e.g. the MiniMax-H3 Turbo schedules minimax-h3-turbo-544p and "
+            "minimax-h3-turbo (minimax-h3 loads none)."
         ),
     )
     dl.add_argument(
@@ -3753,8 +3814,10 @@ def build_parser() -> argparse.ArgumentParser:
         # MLX-Gen provider config (env var names preserve MFLUX compatibility).
         ap.add_argument(
             "--mflux-base-model",
+            "--base-model",
+            dest="mflux_base_model",
             default=_env("ABSTRACTVISION_MFLUX_BASE_MODEL"),
-            help="Optional MLX-Gen base family for local paths or custom repos: flux2-klein-4b, flux2-klein-9b, flux2-klein-base-4b, flux2-klein-base-9b, flux3-image-klein, flux3-image-klein-base, bonsai-image-ternary, bonsai-image-binary, z-image, z-image-turbo, qwen-image/qwen-image-2512, qwen-image-edit-2511, ernie-image-turbo, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, seedvr2-3b/seedvr2-7b, wan2.2-ti2v-5b, or the MiniMax-H3 schedule (minimax-h3-turbo-544p, minimax-h3-turbo, minimax-h3).",
+            help="Optional MLX-Gen base family for local paths or custom repos: flux2-klein-4b, flux2-klein-9b, flux2-klein-base-4b, flux2-klein-base-9b, flux3-image-klein, flux3-image-klein-base, bonsai-image-ternary, bonsai-image-binary, z-image, z-image-turbo, qwen-image/qwen-image-2512, qwen-image-edit-2511, ernie-image-turbo, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg, seedvr2-3b/seedvr2-7b, wan2.2-ti2v-5b, or the MiniMax-H3 schedule (minimax-h3-turbo-544p, minimax-h3-turbo, minimax-h3). With --provider diffusers it is the MiniMax-H3 schedule and nothing else reads it.",
         )
         ap.add_argument(
             "--mflux-model-dir",

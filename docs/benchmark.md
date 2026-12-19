@@ -36,8 +36,9 @@ context); the GGUF path through `sd-cli` reloads the model on every call. Models
 bfloat16 (Z-Image, OmniGen) give black images in float16 on a card without native bfloat16: run them
 in float32 there, or use their GGUF variant. The processor path works with the same API and is for
 small models or patience. Gated repositories (FLUX.1, FLUX.2 [klein] 9B and dev, Stable Diffusion
-3) need a Hugging Face token and were not part of this check; Wan 2.2 video is disabled on the
-Diffusers backend and refuses with a clear message.
+3) need a Hugging Face token and were not part of this check. Video was not part of it either: for
+MiniMax-H3 and Wan 2.2 on NVIDIA cards, with measured clip times on one card, two cards and Apple
+silicon, see [Video on NVIDIA cards](video-on-nvidia.md).
 
 Methodology: clean virtual environments, models downloaded by the package, `nvidia-smi` sampled
 every 0.25 s during the GPU runs, output images checked for pixel variance. The per-model raw

@@ -28,6 +28,9 @@ class VisionModelDownloadSpec:
     gated: bool = False
     # Generation never fetches this repository, even with allow_download (only `download` does).
     explicit_download: bool = False
+    # The host profiles (`local_model_profile()`: "cuda", "cpu", ...) on which a model name selects
+    # this row; empty: every profile. The repository id named exactly selects it everywhere.
+    profiles: List[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,11 @@ class VisionModelCapabilitiesRegistry:
                             recommended=item.get("recommended") is True,
                             gated=item.get("gated") is True,
                             explicit_download=item.get("explicit_download") is True,
+                            profiles=[
+                                str(value).strip().lower()
+                                for value in item.get("profiles", [])
+                                if isinstance(value, str) and str(value).strip()
+                            ],
                         )
                     )
                     for alias in [key, repo_id, *downloads[-1].aliases]:
@@ -343,10 +351,30 @@ def validate_capabilities_json(data: Any) -> None:
             requires = t.get("requires")
             if requires is not None:
                 robj = _expect_dict(requires, [*tpath, "requires"])
-                allowed_requires_keys = {"backend", "base_model_id", "min_runtime_version"}
+                allowed_requires_keys = {
+                    "backend",
+                    "base_model_id",
+                    "min_runtime_version",
+                    "alternatives",
+                }
                 for rkey in robj:
                     if rkey not in allowed_requires_keys:
                         _err([*tpath, "requires", str(rkey)], "unknown requires key")
+                # Other backends that serve the task, each with its own runtime floor.
+                alternatives = robj.get("alternatives")
+                if alternatives is not None:
+                    if not isinstance(alternatives, list) or not alternatives:
+                        _err([*tpath, "requires", "alternatives"], "expected a non-empty list")
+                    for index, alternative in enumerate(alternatives):
+                        apath: list[_PathPart] = [*tpath, "requires", "alternatives", index]
+                        aobj = _expect_dict(alternative, apath)
+                        for akey in aobj:
+                            if akey not in {"backend", "min_runtime_version"}:
+                                _err([*apath, str(akey)], "unknown requires key")
+                        if "backend" not in aobj:
+                            _err([*apath, "backend"], "missing required key")
+                        for akey, avalue in aobj.items():
+                            _expect_str(avalue, [*apath, str(akey)])
                 base_model_id = robj.get("base_model_id")
                 if base_model_id is not None:
                     _expect_str(base_model_id, [*tpath, "requires", "base_model_id"])

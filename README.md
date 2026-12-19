@@ -41,12 +41,14 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.40: FLUX.3 Image Klein (distilled and base) for text-to-image and edits with up to 10 images, through MLX-Gen on Apple silicon (the distilled model from the gated `AbstractFramework/flux-3-image-klein-8bit`, `-4bit` and `-bf16` packages) and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both, and `enhance_prompt` for FLUX.3 text-to-image through the AbstractCore plugin; a model id that names a precision (such as `minimax-h3-bf16`) runs exactly that package; the MLX-Gen backend requires `mlx-gen>=0.41.1,<0.42.0`. See [CHANGELOG.md](CHANGELOG.md#0340---2026-11-30).
+- What's new in 0.3.41: local video on NVIDIA cards. The Diffusers backend runs MiniMax-H3 (video with a synchronized stereo soundtrack) and Wan 2.2 on PyTorch pipelines of AbstractVision's own, from the packages MLX-Gen reads on Apple silicon. One 16 GB card runs MiniMax-H3: a 960x544 clip of 124 frames with its soundtrack takes 138 s on a GeForce RTX 5070 Ti with the model loaded (887 to 1096 s on an Apple M5 Max through MLX-Gen). Two cards work on the same clip at once, every transformer block on both, and give the identical clip in 79 s (181 s at 1344x768, against 342 s on one card). Wan 2.2 runs one of the two guidance evaluations of a step on each card (T2V-A14B and I2V-A14B: 20.4 s per step on two cards, 40.4 s on one). The same backend runs FLUX.2 [klein] 4B (2.9 s per 1024x1024 image with the model loaded), Z-Image Turbo and ERNIE-Image Turbo and restores images with SeedVR2, from the AbstractFramework 8-bit packages, which a plain model name (`flux2-klein-4b`, `z-image-turbo`, `ernie-image-turbo`) selects on an NVIDIA host. See [Video on NVIDIA cards](docs/video-on-nvidia.md), [Image models on NVIDIA cards](docs/images-on-nvidia.md) and [CHANGELOG.md](CHANGELOG.md#0341---2026-12-17).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
 - Local MLX-Gen supports `text_to_image` for curated FLUX.2, FLUX.3 Image Klein, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
 - Local MLX-Gen `0.40.3+` exposes route-aware masked edit on validated Qwen 2511 edit routes, FLUX.2 klein and Z-Image Turbo through `mask`. It runs structured control (`control_image`) on `AbstractFramework/qwen-image-8bit` only, with the ControlNet side weights in the cache; any other model raises `CapabilityNotSupportedError` (`field="control_image"`).
 - FLUX.3 Image Klein (`black-forest-labs/flux-3-image-klein`, `black-forest-labs/flux-3-image-klein-base`) also runs outside Apple silicon: the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs `diffusers>=0.42.0` and `transformers>=4.57.0` (see [FLUX.3 Image Klein](#flux3-image-klein)).
+- MiniMax-H3 also runs on NVIDIA cards (CUDA): the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own (`--provider diffusers`), from the same gated `AbstractFramework/minimax-h3-8bit`, `-4bit` and `-bf16` packages or the `MiniMaxAI/MiniMax-H3` repository, with the same schedules (`base_model`), soundtrack options and `memory_mode` values. It needs `diffusers>=0.40.0` (see [MiniMax-H3 on the Diffusers backend](docs/reference/backends.md#minimax-h3-a-pipeline-of-abstractvisions-own); placement and measured speed: [Video on NVIDIA cards](docs/video-on-nvidia.md)).
+- Wan 2.2 also runs on NVIDIA cards (CUDA): the Diffusers backend runs TI2V-5B (`text_to_video` and `image_to_video`), T2V-A14B (`text_to_video`) and I2V-A14B (`image_to_video`) on a PyTorch pipeline of AbstractVision's own (`--provider diffusers`), from the same `AbstractFramework/wan2.2-...-diffusers-8bit` and `-bf16` packages or the official `Wan-AI` Diffusers repositories, with the same per-model defaults as MLX-Gen. The clips are silent MP4 files. It needs `diffusers>=0.35.0` (see [Wan 2.2 on the Diffusers backend](docs/reference/backends.md#wan-22-a-pipeline-of-abstractvisions-own)).
 - Local MLX-Gen exposes a shared `lora_adapters` contract across `text_to_image`, `image_to_image`, `text_to_video`, and `image_to_video`. Route-level LoRA truth stays backend-owned and is surfaced through provider catalogs as `supports_lora`, `lora_status`, `lora_target_roles`, and `lora_validation_profile`.
 - Local Diffusers `text_to_video` remains experimental and is temporarily disabled from the normal local runtime surfaces pending [`docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md`](docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md).
 - Remote `text_to_video` / `image_to_video` are also supported through the OpenAI-compatible backend **when** endpoints are configured.
@@ -216,6 +218,8 @@ abstractvision download AbstractFramework/seedvr2-3b-8bit --provider mlx-gen
 abstractvision show-model MiniMaxAI/MiniMax-H3
 abstractvision download MiniMaxAI/MiniMax-H3 --base-model minimax-h3-turbo-544p --dry-run
 abstractvision download MiniMaxAI/MiniMax-H3 --base-model minimax-h3-turbo-544p
+# On an NVIDIA card the same commands fetch the same packages for the Diffusers backend, which runs them:
+abstractvision t2v --provider diffusers --model AbstractFramework/minimax-h3-8bit --base-model minimax-h3-turbo-544p "A red fox trots through fresh snow at dawn." --soundscape "Paws in dry snow, faint wind." --music "Sparse piano."
 abstractvision t2i --provider mlx-gen --model AbstractFramework/flux.2-klein-4b-4bit "a product photo of a matte black espresso machine" --steps 4 --guidance-scale 1.0
 abstractvision t2i --provider mlx-gen --model AbstractFramework/flux.2-klein-4b-8bit "a product photo of a matte black espresso machine" --steps 4 --guidance-scale 1.0
 abstractvision i2i --provider mlx-gen --model AbstractFramework/qwen-image-edit-2511-4bit --image ./input.png "replace the background with a clean white studio setup" --steps 20 --guidance-scale 2.5 --strength 0.75
@@ -226,6 +230,11 @@ abstractvision i2i --provider mlx-gen --model briaai/Fibo-Edit --image ./input.p
 abstractvision upscale --provider mlx-gen --model AbstractFramework/seedvr2-3b-8bit --image ./input.png --resolution 2x --softness 0.25 --open
 abstractvision t2v --provider mlx-gen --model AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit "a red fox walking through a snowy forest, cinematic" --width 480 --height 240 --frames 41 --fps 10 --steps 20 --guidance-scale 4.0 --guidance-2 3.0
 abstractvision i2v --provider mlx-gen --model AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --image ./first-frame.png "slow camera push-in" --width 480 --height 240 --frames 41 --fps 10 --steps 20 --guidance-scale 3.5 --guidance-2 3.5
+# On an NVIDIA card the Diffusers backend runs the same Wan 2.2 packages:
+abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit
+abstractvision download AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit
+abstractvision t2v --provider diffusers --model AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit "a red fox walking through a snowy forest, cinematic" --guidance-scale 4.0 --guidance-2 3.0
+abstractvision i2v --provider diffusers --model AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit --image ./first-frame.png "slow camera push-in"
 ```
 
 For a complete local MLX-Gen gallery with copy-paste commands and bundled
@@ -384,11 +393,15 @@ allocator peaks measured with AbstractVision/mlx-gen 0.38 on Apple silicon;
 see [docs/faq.md](docs/faq.md#how-much-memory-does-wan-video-need) for other
 sizes.
 
+On NVIDIA cards the Diffusers backend gives the same Wan models the same default size, frame count,
+frame rate and steps. It has no `vae_tiling` option and refuses it.
+
 Every generation request also takes `memory_mode` (CLI `--memory-mode`,
 process default `ABSTRACTVISION_MEMORY_MODE`): `"low"` runs MLX-Gen in its
 low-RAM mode, Diffusers on CUDA with model CPU offload and stable-diffusion.cpp
 with CPU offload of its parameters; `"lowest"` runs MLX-Gen with block
-streaming (MiniMax-H3) and Diffusers on CUDA with sequential CPU offload. A mode
+streaming (MiniMax-H3) and Diffusers on CUDA with sequential CPU offload.
+MiniMax-H3 and Wan 2.2 on the Diffusers backend take the three modes of their own pipelines. A mode
 the provider cannot honour is refused. See
 [docs/api.md](docs/api.md#memory-modes-memory_mode).
 
@@ -696,10 +709,12 @@ from source (see [`docs/getting-started.md`](docs/getting-started.md)):
 /t2i "a product photo of a matte black espresso machine" --steps 4 --guidance-scale 1.0 --open
 ```
 
-Local Diffusers `text_to_video` remains experimental and is temporarily
-disabled from the normal bundled local surfaces. Use MLX-Gen Wan 2.2 A14B for
-local Apple Silicon `text_to_video` / `image_to_video`, or use the
-OpenAI-compatible backend for remote video endpoints.
+Local Diffusers `text_to_video` on vendor pipelines remains experimental and is
+temporarily disabled from the normal bundled local surfaces. Wan 2.2 and
+MiniMax-H3 run on pipelines of AbstractVision's own: through MLX-Gen on Apple
+Silicon and through `--provider diffusers` on NVIDIA cards, for
+`text_to_video` and `image_to_video`. Use the OpenAI-compatible backend for
+remote video endpoints.
 
 For local MLX-Gen generation (Apple-first validation):
 
@@ -747,7 +762,7 @@ Current behavior:
 - MLX-Gen FLUX.2 klein/base, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models are surfaced for `Image→Image` edits when cached.
 - The Text→Video tab is experimental in the playground UI. Use shell/REPL or AbstractCore for the most complete MLX-Gen Wan video controls.
 - Model-specific request normalization happens at the API/backend layer, not just in the page.
-- Local video export packages generated frames into MP4 via an external `ffmpeg` binary on `PATH`.
+- Local video export writes the generated frames into an MP4 with the `ffmpeg` on `PATH`, else with the one the `imageio-ffmpeg` package carries (installed with the Diffusers extras), else with PyAV.
 - Response logs intentionally show only a shortened `b64_json` preview instead of the full base64 image payload.
 
 One-shot commands pick this machine's local engine and FLUX.2 [klein] 4B when you give no provider, model or base

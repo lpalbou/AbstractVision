@@ -597,12 +597,25 @@ def _shared_repository_for_diffusers(model_id: str) -> Optional[str]:
         # Not a catalog name, or a repository the catalog has no entry for.
         return None
     repo_id = repository.lower()
+    # A row limited to some host profiles (`profiles`, e.g. the Diffusers rows of the image packages
+    # on NVIDIA cards) does not exist on a host of another profile.
+    from ..model_downloads import local_model_profile
+
+    host = local_model_profile()
     engines = {
         str(download.engine).strip().lower(): str(download.repo_id).strip()
         for download in spec.downloads
         if str(download.repo_id).strip().lower() == repo_id
+        and (not getattr(download, "profiles", None) or host in download.profiles)
     }
-    return engines.get("diffusers") if "mlx-gen" in engines else None
+    if "mlx-gen" not in engines:
+        return None
+    # The Diffusers backend runs the video models (MiniMax-H3, Wan 2.2) on NVIDIA cards. Elsewhere their
+    # repositories are not shared: a name keeps binding to MLX-Gen, which names what to download.
+    tasks = set(getattr(spec, "tasks", None) or ())
+    if host != "cuda" and tasks and tasks <= {"text_to_video", "image_to_video"}:
+        return None
+    return engines.get("diffusers")
 
 
 def _has_local_mflux_preset(model_id: str) -> bool:
@@ -1474,12 +1487,20 @@ class _AbstractVisionCapability:
             HuggingFaceDiffusersVisionBackend,
         )
 
+        # The MiniMax-H3 schedule, under the names the MLX-Gen backend reads; no other model reads it.
+        base_model = (
+            _owner_cfg(self._owner, "vision_mlx_gen_base_model")
+            or _env("ABSTRACTVISION_MLX_GEN_BASE_MODEL")
+            or _owner_cfg(self._owner, "vision_mflux_base_model")
+            or _env("ABSTRACTVISION_MFLUX_BASE_MODEL")
+        )
         cfg = HuggingFaceDiffusersBackendConfig(
             model_id=str(resolved_model_id),
             device=str(device),
             torch_dtype=str(torch_dtype) if torch_dtype else None,
             allow_download=allow_download,
             auto_retry_fp32=auto_retry_fp32,
+            base_model=str(base_model) if base_model else None,
         )
         return HuggingFaceDiffusersVisionBackend(config=cfg)
 

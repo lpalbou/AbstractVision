@@ -8,6 +8,11 @@ listed for MLX-Gen only binds to MLX-Gen whether or not the runtime is installed
 All of it holds with the AbstractFramework packages the catalog lists beside the official FLUX.3 rows: the key
 selects a package on MLX-Gen, and still names the official repository the Diffusers route serves. A package binds
 to MLX-Gen. The same holds once the base checkpoint lists packages too.
+
+The image packages the catalog also lists for Diffusers on NVIDIA hosts (`"profiles": ["cuda"]`), and the
+video repositories (MiniMax-H3, Wan 2.2), whose Diffusers pipelines run on NVIDIA cards, are shared
+repositories there and nowhere else, so every test names the host profile it describes: an NVIDIA host
+unless it says otherwise.
 """
 
 import contextlib
@@ -133,12 +138,14 @@ class TestSharedRepositoryBinding(unittest.TestCase):
         self.cap._make_mflux_backend = lambda **kwargs: self.mlx_gen_backend
         self.cap._make_diffusers_backend = lambda **kwargs: self.diffusers_backend
 
-    def _bind(self, model, *, mlx_gen_installed, platform="linux"):
-        with self._host(mlx_gen_installed=mlx_gen_installed, platform=platform):
+    def _bind(self, model, *, mlx_gen_installed, platform="linux", profile="cuda"):
+        with self._host(mlx_gen_installed=mlx_gen_installed, platform=platform, profile=profile):
             return self.cap._resolve_backend_binding(model=model)
 
     @contextlib.contextmanager
-    def _host(self, *, mlx_gen_installed, platform="linux"):
+    def _host(self, *, mlx_gen_installed, platform="linux", profile="cuda"):
+        """A host with or without the MLX-Gen runtime, of one platform and one catalog profile
+        (`cpu`, `cuda`, `apple-silicon`), whatever the machine that runs the tests is."""
         from abstractvision.integrations import abstractcore_plugin
 
         real = abstractcore_plugin._runtime_installed
@@ -150,7 +157,8 @@ class TestSharedRepositoryBinding(unittest.TestCase):
 
         with patch.object(abstractcore_plugin, "_runtime_installed", _runtime_installed):
             with patch.object(abstractcore_plugin.sys, "platform", platform):
-                yield
+                with patch.object(model_downloads, "local_model_profile", return_value=profile):
+                    yield
 
     def test_without_the_mlx_gen_runtime_a_cached_shared_repository_binds_to_diffusers(self):
         for model in (FLUX3, WAN_TI2V):
@@ -219,12 +227,30 @@ class TestSharedRepositoryBinding(unittest.TestCase):
                 self.assertEqual(diffusers["model"], FLUX3)
 
     def test_an_abstractframework_mlx_only_package_binds_to_mlx_gen_as_before(self):
+        """On a host other than an NVIDIA one the image package is listed for MLX-Gen only."""
         for installed in (False, True):
             with self.subTest(mlx_gen_installed=installed):
-                binding = self._bind(FLUX2_PACKAGE, mlx_gen_installed=installed)
+                binding = self._bind(FLUX2_PACKAGE, mlx_gen_installed=installed, profile="cpu")
 
                 self.assertEqual(binding["backend_kind"], "mlx-gen")
                 self.assertEqual(binding["model"], FLUX2_PACKAGE)
+
+    def test_on_an_nvidia_host_an_image_package_is_a_shared_repository(self):
+        """The catalog lists the image packages for Diffusers too on the `cuda` profile: there a
+        package binds as every shared repository does, to Diffusers without the MLX-Gen runtime."""
+        from abstractvision.integrations.abstractcore_plugin import _has_local_mflux_preset
+
+        binding = self._bind(FLUX2_PACKAGE, mlx_gen_installed=False, profile="cuda")
+
+        self.assertEqual(binding["backend_kind"], "diffusers")
+        self.assertIs(binding["backend"], self.diffusers_backend)
+        self.assertEqual(binding["model"], FLUX2_PACKAGE)
+        with self._host(mlx_gen_installed=False, profile="cuda"):
+            self.assertFalse(_has_local_mflux_preset(FLUX2_PACKAGE))
+        with self._host(mlx_gen_installed=True, profile="cuda"):
+            self.assertTrue(_has_local_mflux_preset(FLUX2_PACKAGE))
+        mlx_gen = self._bind(f"mlx-gen/{FLUX2_PACKAGE}", mlx_gen_installed=False, profile="cuda")
+        self.assertEqual(mlx_gen["backend_kind"], "mlx-gen")
 
     def test_the_local_mlx_gen_preset_check_follows_the_installed_runtime(self):
         from abstractvision.integrations.abstractcore_plugin import _has_local_mflux_preset
@@ -233,8 +259,11 @@ class TestSharedRepositoryBinding(unittest.TestCase):
             self.assertFalse(_has_local_mflux_preset(FLUX3))
             self.assertFalse(_has_local_mflux_preset(FLUX3_KEY))
             self.assertFalse(_has_local_mflux_preset(WAN_TI2V))
-            self.assertTrue(_has_local_mflux_preset(FLUX2_PACKAGE))
             self.assertTrue(_has_local_mflux_preset(package_id("flux-3-image-klein", "8bit")))
+        with self._host(mlx_gen_installed=False, profile="cpu"):
+            self.assertTrue(_has_local_mflux_preset(FLUX2_PACKAGE))
+            # A video repository is shared on NVIDIA hosts only: elsewhere it stays with MLX-Gen.
+            self.assertTrue(_has_local_mflux_preset(WAN_TI2V))
         with self._host(mlx_gen_installed=True):
             self.assertTrue(_has_local_mflux_preset(FLUX3))
             self.assertTrue(_has_local_mflux_preset(FLUX3_KEY))
@@ -302,27 +331,54 @@ class TestSharedRepositoryBindingWithBasePackages(TestSharedRepositoryBinding):
 
 
 class TestSharedRepositoryAnswersElsewhere(unittest.TestCase):
-    """A package made from a repository that the catalog lists for Diffusers only is not a shared repository."""
+    """A package the catalog lists for MLX-Gen only is not a shared repository. The repositories of
+    MiniMax-H3 and of Wan 2.2, packages included, are listed for both engines: each is its own shared
+    repository, and a key names the repository its packages are made from. An image package is listed
+    for Diffusers on NVIDIA hosts only, and is a shared repository there only."""
 
-    def test_packages_and_keys_of_other_families_keep_their_answer(self):
-        from abstractvision.integrations.abstractcore_plugin import _shared_repository_for_diffusers
-
+    def setUp(self):
         model_downloads._all_presets.cache_clear()
         self.addCleanup(model_downloads._all_presets.cache_clear)
-        for model, expected in (
-            ("AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit", None),
-            ("wan2.2-ti2v-5b-diffusers-bf16", None),
-            (WAN_TI2V, WAN_TI2V),
-            ("qwen-image", None),
-            ("Qwen/Qwen-Image-2512", None),
-            ("minimax-h3", None),
-            ("AbstractFramework/minimax-h3-bf16", None),
-            ("MiniMaxAI/MiniMax-H3", None),
-            (FLUX2_PACKAGE, None),
-            ("not-a-catalog-name", None),
-        ):
-            with self.subTest(model=model):
-                self.assertEqual(_shared_repository_for_diffusers(model), expected)
+
+    def test_an_image_package_is_a_shared_repository_on_an_nvidia_host_only(self):
+        from abstractvision.integrations.abstractcore_plugin import _shared_repository_for_diffusers
+
+        for profile, expected in (("cuda", FLUX2_PACKAGE), ("cpu", None), ("apple-silicon", None)):
+            with self.subTest(profile=profile):
+                with patch.object(model_downloads, "local_model_profile", return_value=profile):
+                    self.assertEqual(_shared_repository_for_diffusers(FLUX2_PACKAGE), expected)
+
+    def test_packages_and_keys_of_other_families_keep_their_answer(self):
+        """The video repositories (the MiniMax-H3 and Wan 2.2 packages and official snapshots) and the
+        image packages (`"profiles": ["cuda"]`) are shared repositories on NVIDIA hosts, where the
+        Diffusers backend runs them; elsewhere those names answer as in 0.3.40, so that a name keeps
+        binding to MLX-Gen, which names what to download."""
+        from abstractvision.integrations.abstractcore_plugin import _shared_repository_for_diffusers
+
+        for profile in ("cuda", "cpu", "apple-silicon"):
+            nvidia = profile == "cuda"
+            cases = (
+                (
+                    "AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit",
+                    "AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit" if nvidia else None,
+                ),
+                (
+                    "wan2.2-ti2v-5b-diffusers-bf16",
+                    "AbstractFramework/wan2.2-ti2v-5b-diffusers-bf16" if nvidia else None,
+                ),
+                (WAN_TI2V, WAN_TI2V if nvidia else None),
+                ("qwen-image", None),
+                ("Qwen/Qwen-Image-2512", None),
+                ("minimax-h3", "MiniMaxAI/MiniMax-H3" if nvidia else None),
+                ("AbstractFramework/minimax-h3-bf16", "AbstractFramework/minimax-h3-bf16" if nvidia else None),
+                ("MiniMaxAI/MiniMax-H3", "MiniMaxAI/MiniMax-H3" if nvidia else None),
+                (FLUX2_PACKAGE, FLUX2_PACKAGE if nvidia else None),
+                ("not-a-catalog-name", None),
+            )
+            with patch.object(model_downloads, "local_model_profile", return_value=profile):
+                for model, expected in cases:
+                    with self.subTest(profile=profile, model=model):
+                        self.assertEqual(_shared_repository_for_diffusers(model), expected)
 
 
 if __name__ == "__main__":

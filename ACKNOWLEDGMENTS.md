@@ -13,6 +13,8 @@ AbstractVision stands on the shoulders of excellent open-source projects and com
 - **protobuf** (runtime dependency for some tokenizers/pipelines): declared in optional extras in `pyproject.toml`
 - **einops** (tensor ops used by some modern architectures): declared in optional extras in `pyproject.toml`
 - **PEFT** (LoRA adapter support used by Diffusers): declared in optional extras in `pyproject.toml`
+- **imageio-ffmpeg** (BSD-2-Clause; carries an ffmpeg executable, used to write MP4 files when no `ffmpeg` is on PATH): [`src/abstractvision/backends/video_export.py`](src/abstractvision/backends/video_export.py) (declared in the extras that install the Diffusers runtime)
+- **ftfy** (Apache-2.0; the Wan pipelines of Diffusers clean prompts with it, and so does the Wan 2.2 PyTorch pipeline): [`src/abstractvision/backends/wan_torch.py`](src/abstractvision/backends/wan_torch.py) (declared in the extras that install the Diffusers runtime)
 - **Pillow** (image I/O utilities used by local backends): [`src/abstractvision/backends/huggingface_diffusers.py`](src/abstractvision/backends/huggingface_diffusers.py), [`src/abstractvision/backends/stable_diffusion_cpp.py`](src/abstractvision/backends/stable_diffusion_cpp.py) (declared in optional extras in `pyproject.toml`)
 - **stable-diffusion-cpp-python** (python bindings used when `sd-cli` is not available): [`src/abstractvision/backends/stable_diffusion_cpp.py`](src/abstractvision/backends/stable_diffusion_cpp.py) (declared in the `sdcpp`/`local`/`all` extras)
 

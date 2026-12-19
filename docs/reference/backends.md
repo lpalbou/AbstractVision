@@ -12,7 +12,7 @@ See also:
 | Backend | Implementation | Tasks implemented | Notes |
 |---|---|---|---|
 | OpenAI-compatible HTTP | [`openai_compatible.py`](../../src/abstractvision/backends/openai_compatible.py) | `text_to_image`, `image_to_image` (+ optional `text_to_video`, `image_to_video`) | Stdlib-only (`urllib`). Video is **opt-in** via configured paths. |
-| Diffusers (local) | [`huggingface_diffusers.py`](../../src/abstractvision/backends/huggingface_diffusers.py) | `text_to_image`, `image_to_image` | Requires `abstractvision[diffusers]`. Supports cache-only/offline mode. Runs FLUX.3 Image Klein on a pipeline of AbstractVision's own (needs `diffusers>=0.42.0`, `transformers>=4.57.0`). Local `text_to_video` groundwork exists but is currently experimental and disabled from the normal local surfaces. |
+| Diffusers (local) | [`huggingface_diffusers.py`](../../src/abstractvision/backends/huggingface_diffusers.py) | `text_to_image`, `image_to_image`; `text_to_video`, `image_to_video` for MiniMax-H3 and Wan 2.2 | Requires `abstractvision[diffusers]`. Supports cache-only/offline mode. Runs FLUX.3 Image Klein on a pipeline of AbstractVision's own (needs `diffusers>=0.42.0`, `transformers>=4.57.0`), and MiniMax-H3 (video with a soundtrack) and Wan 2.2 (silent video) on NVIDIA cards on two others (MiniMax-H3 needs `diffusers>=0.40.0`, Wan 2.2 `diffusers>=0.35.0`). Local `text_to_video` on vendor pipelines exists as groundwork but is currently experimental and disabled from the normal local surfaces. |
 | MLX-Gen (local, Apple-first) | [`mflux.py`](../../src/abstractvision/backends/mflux.py) | `text_to_image`, `image_to_image`, `text_to_video`, `image_to_video`, `video_to_video` | Requires `abstractvision[mlx-gen]` (or compatibility extra `abstractvision[mflux]`, or `abstractvision[all-apple]`). The current AbstractVision release is validated on Apple Silicon first; the install extra also exposes Linux support when upstream `mlx-gen` / `mlx` markers are available. Uses downloaded AbstractFramework MLX-Gen packages (q4/q8 image presets, the FLUX.3 Image Klein `-8bit`, `-4bit` and `-bf16` packages) plus official FIBO/FLUX.3/Wan runtime snapshots from the Hugging Face cache; `ABSTRACTVISION_MODEL_DIR` is legacy migration input only. |
 | stable-diffusion.cpp (local GGUF/checkpoints) | [`stable_diffusion_cpp.py`](../../src/abstractvision/backends/stable_diffusion_cpp.py) | `text_to_image`, `image_to_image` | Uses external `sd-cli` if present, else `abstractvision[sdcpp]` python bindings. Start with single-file Stable Diffusion models; curated Qwen/FLUX GGUF presets now auto-resolve required VAE + LLM companions from the cache. |
 
@@ -99,6 +99,8 @@ Model downloads (curated):
   - `abstractvision download flux2-dev --provider diffusers`
   - `abstractvision download flux2-klein-4b --provider diffusers`
   - `abstractvision download black-forest-labs/flux-3-image-klein --provider diffusers` (gated; see [FLUX.3 Image Klein](#flux3-image-klein-a-pipeline-of-abstractvisions-own))
+  - `abstractvision download AbstractFramework/minimax-h3-8bit --provider diffusers` (gated; see [MiniMax-H3](#minimax-h3-a-pipeline-of-abstractvisions-own))
+  - `abstractvision download AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit --provider diffusers`, and the `wan2.2-t2v-a14b` and `wan2.2-i2v-a14b` packages likewise (see [Wan 2.2](#wan-22-a-pipeline-of-abstractvisions-own))
   - `abstractvision download z-image-turbo --provider diffusers`
 
 One-shot generation (uses the cached snapshot when present):
@@ -119,20 +121,21 @@ Config fields:
 - `cache_dir`, `revision`, `variant`
 - `use_safetensors`, `low_cpu_mem_usage`
 - `cpu_offload` (CUDA only): `"auto"` (default) picks the fastest placement that fits the GPU's free memory minus a working reserve (the larger of 1.5 GiB and 10% of the card): the whole pipeline on the GPU when it fits, else Diffusers' model CPU offload when the largest component fits, else Diffusers' sequential CPU offload. `"model"` always uses model CPU offload, `"sequential"` always uses sequential CPU offload, `"none"` never offloads
+- `base_model` (MiniMax-H3 only): the schedule its weights run with, `minimax-h3` (default), `minimax-h3-turbo` or `minimax-h3-turbo-544p`; no other model reads it
 
 Runtime behavior notes:
 - The Diffusers backend now reads packaged registry task metadata for known models when it normalizes requests.
 - A local `model_id` is identified by its own folder or file name (a GGUF file by its file name), or, inside a Hugging Face cache, by the repository id followed by the path below the snapshot for a file or subfolder in it (`org/name`, `org/name/model.gguf`), never by a parent directory or the snapshot revision; a repository id, or a relative text that is not on disk, is its own name. That name sets the bfloat16 default of Qwen-Image-Edit `image_to_image` and inpainting on MPS, and the fallback chat template of a pipeline whose snapshot ships none (Qwen, FLUX.2, Z-Image, ERNIE-Image, GLM-Image). A Qwen-Image-Edit folder whose own name does not say so runs in the automatic dtype unless `torch_dtype="bfloat16"` is set.
 - Local Diffusers `GLM-Image` is temporarily disabled for both `text_to_image` and `image_to_image` pending the follow-up in [`../backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md`](../backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md).
-- Local Diffusers `text_to_video` is currently experimental and disabled from the normal local surfaces.
-- Local video export still requires an `ffmpeg` executable on `PATH` whenever a local backend emits frames for MP4 packaging.
+- Local Diffusers `text_to_video` on vendor pipelines is currently experimental and disabled from the normal local surfaces. MiniMax-H3 and Wan 2.2 run on pipelines of AbstractVision's own and are not affected (see [MiniMax-H3](#minimax-h3-a-pipeline-of-abstractvisions-own) and [Wan 2.2](#wan-22-a-pipeline-of-abstractvisions-own)). Wan 2.1 and the other vendor video models stay disabled.
+- Local video export writes the MP4 with the `ffmpeg` executable on `PATH`, else with the one the `imageio-ffmpeg` package carries (installed with the Diffusers extras), else with PyAV. With none of the three, the error names what to install.
 - On CUDA, a pipeline larger than the GPU's free memory runs with model CPU offload instead of failing with CUDA out of memory. Model CPU offload moves one whole component (text encoder, transformer, VAE) to the GPU at a time, so it needs the largest component plus activations. For example, FLUX.2 [klein] 4B in float16 (14.9 GiB of weights, largest component about 7.5 GiB) generates 768x768 in about 17 s at 4 steps on a free 16 GB card, with a peak near 8 GiB.
 - When the free memory cannot hold even the largest component, for example because another model is loaded on the same GPU, the pipeline runs with sequential CPU offload: weights stream to the GPU one submodule at a time. It uses much less GPU memory, and each step is slower because it reads the weights from system memory again. For example, FLUX.2 [klein] 4B at 768x768 and 4 steps on a 16 GB card with 6.5 GiB held by another model peaks near 1.4 GiB and takes 10.9-15.6 s (13.4-18.5 s with model CPU offload), but about 2.3 s per step against 1.5 s, so models that run many steps are slower with it. The backend logs a warning that says so; unload the other model to get model CPU offload back.
 - `cpu_offload="sequential"` on a pipeline that does not support sequential offload logs a warning and uses model CPU offload.
 - The result metadata reports the execution device (for example `cuda:0`) and `cpu_offload: "model"` or `cpu_offload: "sequential"` when the pipeline is offloaded.
 - This backend is where model-specific defaults and constraints such as packaged step counts, guidance defaults, dimension constraints, and unsupported-parameter dropping are enforced for all callers.
 - The request-level `memory_mode` maps onto `cpu_offload` on CUDA: `"low"` needs at least model CPU offload and `"lowest"` sequential CPU offload. The request only raises the placement: the higher of the configured `cpu_offload` (or what `"auto"` picks) and the request's level runs, and a loaded pipeline with less offload is loaded again. On CPU and MPS only `"default"` is accepted; other modes raise `CapabilityNotSupportedError`. `supported_memory_modes()` and `get_capabilities()` answer from an explicit `device` directly; with `device="auto"` they answer `"default"` on macOS (no CUDA) without importing torch, and elsewhere ask torch, importing it once.
-- A repository the catalog marks `explicit_download` (the MiniMax-H3 packages and source) is never fetched by generation, even with `allow_download=True`: it loads from the cache only. A model that is not in the cache and may not be downloaded is refused before anything loads; a cached model's own load error is raised as it is.
+- A repository the catalog marks `explicit_download` (the MiniMax-H3 packages and source) is never fetched by generation, even with `allow_download=True`: it loads from the cache only. The Wan 2.2 repositories are read from the cache only as well. A model that is not in the cache and may not be downloaded is refused before anything loads; a cached model's own load error is raised as it is.
 
 ### FLUX.3 Image Klein (a pipeline of AbstractVision's own)
 
@@ -221,6 +224,235 @@ Diffusers supplies the network classes `Flux3Transformer2DModel` and `Autoencode
   the same initial noise. PSNR in float32: 91.2 dB at 512x512, 92.1 dB at 1024x1024, 93.4 dB for a one-reference edit,
   89.3 dB for a two-reference edit; in bfloat16: 51.8, 53.3, 53.9 and 44.8 dB, and 53.3 dB for the base checkpoint
   (50 steps, guidance 3.5). It has not been run on a CUDA device.
+
+### MiniMax-H3 (a pipeline of AbstractVision's own)
+
+MiniMax-H3 (`MiniMaxAI/MiniMax-H3`), a video with a synchronized stereo soundtrack, also runs on NVIDIA cards:
+the Diffusers backend runs it on `MiniMaxH3TorchPipeline`
+([`../../src/abstractvision/backends/minimax_h3_torch.py`](../../src/abstractvision/backends/minimax_h3_torch.py)),
+not on a Diffusers pipeline class. Diffusers supplies the transformer, the two autoencoders and the scheduler,
+Transformers the Qwen3-VL conditioner. One loaded object serves `text_to_video` and `image_to_video` (the
+request's `image` is the first frame).
+
+- **What it reads.** The same repositories as MLX-Gen on Apple silicon: the `AbstractFramework/minimax-h3-8bit`
+  (recommended), `-4bit` and `-bf16` packages, or the released `MiniMaxAI/MiniMax-H3` snapshot. A package runs at
+  the width it is stored at; a request `quantize` is refused. A folder is recognised by its content (its
+  `transformer/config.json` names `MiniMaxH3Transformer3DModel`), whatever its name; an id with no folder yet by
+  its name. A folder is complete with `transformer/`, `text_encoder/`, `vae/` and `audio_vae/` (each a
+  `config.json` and its weights) and `tokenizer/tokenizer.json`; an incomplete one is named with what it lacks.
+  The weights are never downloaded during generation: a repository that is not cached is refused with the
+  `abstractvision download` command that fetches it. A name that stands for the model and not for one
+  repository (`minimax-h3`, a schedule name) runs the one catalog repository the cache holds, and is refused
+  when it holds several or none.
+- **Runtime requirement.** `diffusers>=0.40.0` (its MiniMax-H3 classes), checked when the pipeline is built; an
+  older install raises `OptionalDependencyMissingError`.
+- **Devices.** `device="auto"` (the CLI default) and `"cuda"` use every visible CUDA device; `"cuda:N"` uses that
+  card. With two cards every transformer block runs on both at once and the video decode shares its tiles between
+  them: the clip is the one-card clip, bit for bit, in a little more than half the time (see
+  [Video on NVIDIA cards](../video-on-nvidia.md#how-two-cards-work-on-one-clip)). More than two cards hold
+  consecutive blocks one device after the other. Without CUDA the route refuses (`field="device"`) instead of running on the
+  processor; `device="cpu"` (`ABSTRACTVISION_DIFFUSERS_DEVICE=cpu`, `--diffusers-device cpu`) runs it there.
+  `torch_dtype` may be `bfloat16` or `float32`; `variant` is refused.
+- **Schedule.** `base_model` picks it, with the names MLX-Gen uses: `minimax-h3` (the default, 50 steps),
+  `minimax-h3-turbo` (8 steps, 1344x768) or `minimax-h3-turbo-544p` (8 steps, 960x544). It comes from
+  `HuggingFaceDiffusersBackendConfig(base_model=...)`, the CLI `--base-model` (`--mflux-base-model`),
+  `ABSTRACTVISION_MFLUX_BASE_MODEL`, or `vision_mflux_base_model` through the AbstractCore plugin; a model id that
+  is itself a schedule name selects it when `base_model` is unset. A Turbo schedule loads its lightx2v adapter
+  from the Hugging Face cache; when it is absent the request fails with the command that fetches it
+  (`abstractvision download <package> --base-model <schedule>`) and nothing is downloaded.
+- **Requests.** `prompt` (required), `soundscape`, `music`, `generate_audio` (default true), `width` and `height`
+  together, `num_frames`, `steps`, `flow_shift` (the video shift), `audio_shift`, `seed`, `memory_mode`,
+  `cancel_event` and `lora_adapters`. Values left unset keep the schedule's defaults. Refused by name with
+  `CapabilityNotSupportedError`: `negative_prompt`, a `guidance_scale` other than 1.0, `guidance_2`, an `fps`
+  other than 24, `quantize`, an `extra` key the route does not read (it reads the progress callbacks), and a
+  canvas, frame count or step count the pipeline does not run. `normalize_video_generation_request` and
+  `normalize_image_to_video_request` check a request and never rewrite it. No request field carries a closing
+  keyframe, so only the first frame is used.
+- **Adapters.** `lora_adapters` apply to the transformer (another `target_role` is refused). The adapter list is
+  fixed when the pipeline is built, so another list or scale builds it again. A Turbo schedule keeps its own
+  adapter beside the request's; a request that lists that same file replaces it, at the request's scale.
+- **Memory modes.** `default`, `low` and `lowest`, the modes of the pipeline, listed whatever the device. The
+  mode is fixed when the pipeline is built: another mode releases the loaded pipeline and builds a new one. A
+  run in `low` or `lowest` frees the transformer and the decoders, and the backend then holds no pipeline
+  (`has_loaded_model()` is false). `preload()` builds the pipeline and opens the weight files without
+  generating a clip.
+- **Progress and cancellation.** `on_progress` receives `start`, one `denoise` event per step, `decode`,
+  `generated` and `complete`; step callbacks receive the denoising steps. A set `cancel_event` stops the run at
+  the next step with `GenerationCancelledError`.
+- **Result.** An H.264 MP4 at 24 fps with the stereo soundtrack as AAC (`GeneratedAsset.audio`, `muxed` true),
+  or without an audio stream for `generate_audio=False`. The metadata holds what the pipeline reports about the
+  run (schedule, canvas, frames, steps, shifts, devices, stored widths, adapters, timings) with the export's
+  `encoder`, `video_codec`, `audio_muxed` and `audio_codec`, `source: "diffusers"`, `model_id`, and, under the
+  names the MLX-Gen backend uses, `model`, `base_model` and `num_frames`.
+- **Placement and speed.** [Video on NVIDIA cards](../video-on-nvidia.md) describes where each part of the model
+  waits, what the memory modes cost, and the measured clip times on one card, two cards and Apple silicon.
+
+### Wan 2.2 (a pipeline of AbstractVision's own)
+
+Wan 2.2 also runs on NVIDIA cards: the Diffusers backend runs its three models on `WanTorchPipeline`
+([`../../src/abstractvision/backends/wan_torch.py`](../../src/abstractvision/backends/wan_torch.py)), not on a
+Diffusers pipeline class. Diffusers supplies the transformer, the autoencoder and the scheduler, Transformers
+the UMT5 text encoder. The clips are silent.
+
+- **Models and tasks.** `wan2.2-ti2v-5b` serves `text_to_video` and `image_to_video` from one loaded object.
+  `wan2.2-t2v-a14b` serves `text_to_video` only and `wan2.2-i2v-a14b` serves `image_to_video` only: the other
+  task is refused by name (`CapabilityNotSupportedError`, `field="image"`), with the models that serve it. An
+  image task is refused as well. `video_to_video` stays a task of MLX-Gen. Wan 2.1 and the other vendor video
+  models stay disabled on this backend.
+- **What it reads.** The same repositories as MLX-Gen on Apple silicon: for each model the
+  `AbstractFramework/wan2.2-...-diffusers-8bit` (recommended) and `-bf16` packages, or the official
+  `Wan-AI/Wan2.2-...-Diffusers` snapshot. A package runs at the width it is stored at; a request `quantize` is
+  refused. The official A14B repositories store both transformers in float32: on a 16 GB card the 8-bit package
+  is the practical one. A folder is recognised by its `model_index.json`, whatever its name; an id with no
+  folder yet by its name. A folder is complete with its index and the `transformer/` (and, for the A14B models,
+  `transformer_2/`), `text_encoder/`, `tokenizer/`, `vae/` and `scheduler/` folders; an incomplete one is named
+  with what it lacks. The weights are never downloaded during generation, also with `allow_download=True`: a
+  repository that is not cached is refused with the `abstractvision download` command that fetches it. A name
+  that stands for the model and not for one repository (`wan2.2-t2v-a14b`, `Wan-AI/Wan2.2-T2V-A14B`) runs the
+  one catalog repository the cache holds, and is refused when it holds several or none; the one-shot commands
+  resolve such a name to the recommended 8-bit package first, as `download` does.
+- **Runtime requirement.** `diffusers>=0.35.0` (its Wan 2.2 classes), `transformers`, `accelerate` and `ftfy`
+  (installed with the Diffusers extras), checked when the pipeline is built; a missing one raises
+  `OptionalDependencyMissingError`.
+- **Devices.** `device="auto"` (the CLI default) and `"cuda"` let the pipeline place the model on the visible
+  CUDA devices; `"cuda:N"` uses that card. Without CUDA the route refuses (`field="device"`) instead of running
+  on the processor; `device="cpu"` (`ABSTRACTVISION_DIFFUSERS_DEVICE=cpu`, `--diffusers-device cpu`) runs it
+  there. `torch_dtype` may be `bfloat16` or `float32`; `variant` is refused.
+- **Requests.** `prompt` (required, also with a first frame), `negative_prompt`, `width`, `height`,
+  `num_frames`, `fps`, `steps`, `guidance_scale`, `guidance_2` (the low-noise expert's guidance on the A14B
+  models), `flow_shift`, `seed`, `memory_mode`, `cancel_event` and `lora_adapters`. Refused by name with
+  `CapabilityNotSupportedError`: `soundscape`, `music`, `audio_shift`, `generate_audio=True` (a silent clip is
+  what the model generates, so `generate_audio=False` is accepted), `quantize`, `guidance_2` on TI2V-5B, an
+  `extra` key the route does not read (it reads the progress callbacks, `memory_mode` and `flow_shift`;
+  `max_sequence_length` and `vae_tiling` are refused), and a canvas off the model's grid (multiples of 32 for
+  TI2V-5B, of 16 for the A14B models), a frame count that is not `4n+1`, or a step count or frame rate below 1.
+- **Defaults.** What a request leaves unset takes the values the MLX-Gen backend gives the same model
+  (`WAN_VIDEO_DEFAULT_CANVASES`): 832x480; 121 frames at 24 fps and 50 steps for TI2V-5B, 81 frames at 16 fps
+  and 40 steps for the A14B models; the model's guidance (`guidance_2` 3.0 for T2V-A14B and 3.5 for I2V-A14B);
+  a flow shift of 3.0 for TI2V-5B at 832x480 or below. TI2V-5B is not run below 832x480 (or 480x832), as on
+  MLX-Gen. A request without a `negative_prompt` runs with an empty one. `normalize_video_generation_request`
+  and `normalize_image_to_video_request` return the request with these values filled in.
+- **First frame.** An `image_to_video` picture keeps its aspect ratio: it is fitted inside the canvas and
+  centred on black, as on MLX-Gen, and one that already has the canvas's size passes through. The metadata
+  records it under `conditioning_image`.
+- **Adapters.** On TI2V-5B `lora_adapters` apply to its one transformer (`target_role` unset or
+  `transformer`). On the A14B models each adapter names the expert it targets with
+  `target_role="high_noise_transformer"` or `"low_noise_transformer"`; one without a role is refused. The
+  adapter list is fixed when the pipeline is built, so another list or scale builds it again.
+- **Memory modes.** `default`, `low` and `lowest`, the modes of the pipeline, listed whatever the device. The
+  mode is fixed when the pipeline is built: another mode releases the loaded pipeline and builds a new one. In
+  `default` the transformer stays on the cards between clips (TI2V-5B); the A14B models take both experts off
+  the cards before the decode and load the high-noise expert again for the next clip, while the pipeline stays
+  built. A run in `low` or `lowest` frees the transformers, and the backend then holds no pipeline
+  (`has_loaded_model()` is false); `lowest` keeps no block on a card and reads the blocks from the weight files
+  for each call. `preload()` builds the pipeline without generating a clip.
+- **Decode.** The autoencoder decodes in float32 on the card with the most room, after the transformer has made
+  room there (its blocks wait in page-locked host memory and are back on the card for the next clip). A canvas
+  that does not fit whole is decoded in the fewest overlapping tiles that fit, blended over 64 pixels; the
+  metadata reports the card, the tiles and the blocks that made room under `decode`. `vae_tiling` is not a
+  request option on this route.
+- **Progress and cancellation.** `on_progress` receives `start`, one `denoise` event per step, `decode`,
+  `generated` and `complete`; step callbacks receive the denoising steps. A set `cancel_event` stops the run at
+  the next step with `GenerationCancelledError`.
+- **Result.** An H.264 MP4 without an audio stream, at the request's frame rate. The metadata holds what the
+  pipeline reports about the run (canvas, frames, steps, guidance, flow shift, experts, devices, stored widths,
+  adapters, timings) with the export's `encoder` and `video_codec`, `source: "diffusers"`, `model_id`, and,
+  under the names the MLX-Gen backend uses, `task`, `model`, `base_model` (the model's key), `num_frames`,
+  `guidance_2`, `quantization_bits` and `conditioning_image`.
+- **Placement.** With two cards each card holds a copy of the transformer and computes one of the two
+  evaluations of a guided step, at the same time. A copy keeps the blocks its card has room for; the others
+  wait in one page-locked host copy that both cards read, and each is copied to its card on a stream of its own
+  while the block before it computes. Without guidance a step is one evaluation, on the first card. With one card
+  the two evaluations run one after the other. The A14B models hold one expert at a time; the low-noise
+  expert's visiting blocks are read into host memory while the high-noise expert computes. The metadata reports,
+  per expert, the placement, the blocks resident and visiting per card, the host copy's size and its load time.
+  [Video on NVIDIA cards](../video-on-nvidia.md#wan-22) has the measured times.
+
+### FLUX.2 [klein], Z-Image and ERNIE-Image from MLX-Gen packages (pipelines of AbstractVision's own)
+
+The AbstractFramework MLX-Gen image packages that Apple silicon runs through MLX-Gen also run on NVIDIA
+cards through this backend, from the same files: `AbstractFramework/flux.2-klein-4b-8bit`,
+`AbstractFramework/z-image-turbo-8bit` and `AbstractFramework/ernie-image-turbo-8bit` (and the other
+packages of the same families, see "Not validated"). Each runs on a pipeline of AbstractVision's own
+(`flux2_torch.py`, `zimage_torch.py`, `ernie_torch.py`, on `packaged_image_torch.py`). The linear
+layers stay packed as stored (2 to 8 bits, `packed_weights.PackedLinear`) and are rebuilt for the
+length of each call. Diffusers supplies the network classes and the scheduler, Transformers the text
+encoders (Qwen3 for FLUX.2 and Z-Image, Ministral for ERNIE-Image). Prompt encoding, the schedule, the
+loop and decoding follow the Diffusers pipelines of the same models (`Flux2KleinPipeline`,
+`ZImagePipeline`, `ZImageImg2ImgPipeline`, `ErnieImagePipeline`); on random miniature models in
+float32 they give the same pixels as those pipelines within one 8-bit level.
+
+- **What runs it.** The model is named by its package id (`--model AbstractFramework/flux.2-klein-4b-8bit`)
+  or a folder. A folder is recognised by its content (its transformer index names the model's layers),
+  whatever its name; a package id with no folder yet by its name. On an NVIDIA host the catalog names of
+  FLUX.2 [klein] 4B, Z-Image Turbo and ERNIE-Image Turbo (`flux2-klein-4b`, `z-image-turbo`,
+  `ernie-image-turbo`) select their AbstractFramework 8-bit packages, and the one-shot commands' local
+  default is this backend with `AbstractFramework/flux.2-klein-4b-8bit`; on other hosts the names keep
+  their selection. The official Diffusers repositories (`black-forest-labs/FLUX.2-klein-4B`,
+  `Tongyi-MAI/Z-Image-Turbo`, `baidu/ERNIE-Image-Turbo`), named by their ids, keep the vendor
+  pipelines. A package carries no
+  configuration: the dimensions are those of the released models (FLUX.2 [klein] 4B or 9B, told apart
+  by the stored text projection; the distilled or base checkpoint by the package name).
+- **FLUX.2 [klein].** `text_to_image`; `image_to_image` with `image` and up to 9 `reference_images`:
+  the images condition the generation (as in `Flux2KleinPipeline`); the canvas follows the first
+  image; each image is fitted within 1024x1024 pixels and cropped to the 16-pixel grid. With
+  `image_strength` in (0, 1] and one image, the latent route runs instead: the image is noised to the
+  schedule's last `image_strength` part and denoised, as on MLX-Gen (the command line's `--strength`).
+  With the package loaded, a 1024x1024 latent edit at strength 0.4 or 0.7 takes 1.9 s. The distilled packages run 4
+  steps and refuse a `negative_prompt` and a `guidance_scale` other than 1.0. Masks, outpainting and
+  reframing are refused by name.
+- **Z-Image.** `text_to_image`. Turbo runs 9 steps and refuses a `negative_prompt` and a
+  `guidance_scale` other than 0 or 1.0. The catalog routes Z-Image's `image_to_image` to MLX-Gen, so
+  this backend does not serve it.
+- **ERNIE-Image.** `text_to_image`, 8 steps without classifier-free guidance; a `guidance_scale` above
+  1.0 runs it, with the negative prompt as the unconditional text. Sizes are multiples of 16. The
+  prompt enhancer of the official repository is not part of the package and does not run.
+  `image_to_image` is not served.
+- **Placement.** `device="auto"` (the command line's default) and `"cuda"` use the visible cards: with
+  two, the text encoder and the autoencoder sit on the second and the transformer on the first, so
+  nothing moves between images and the decode never lands on the transformer's card. With one card
+  (`"cuda:N"`, `--diffusers-device cuda:0`, or one visible) everything sits on it when it fits with
+  2 GiB to spare; else, and with `memory_mode="low"`, the text encoder is read onto the card for each
+  new prompt and released after it. Encoded prompts are kept (the last eight). Tensors move between
+  cards through host memory.
+- **Batches.** `--count N` (`VisionManager.generate_image_batch`) hands the batch to the backend
+  (`generate_images`), which runs the images one after another on the loaded pipeline.
+- **Checkpoint.** Whether a package is the distilled or the base checkpoint is read from its README
+  (`base_model:`, which MLX-Gen writes), else from a known package name in its path; a folder with
+  neither is refused with the known names. Before any weight loads, the tensors of every component
+  are checked against the model: a missing tensor, another shape or a tensor nothing reads is
+  refused.
+- **Guidance and seeds.** Z-Image's `guidance_scale` follows MLX-Gen's convention
+  (`negative + g * (positive - negative)`, none at 1.0 or below), so a request gives the same
+  strength on both hosts. The initial noise is drawn on the processor: a seed gives the same image
+  on every card.
+- **Other options.** `lora_adapters` are refused (`field="lora_adapters"`); `torch_dtype` is
+  `bfloat16` (the default on a card) or `float32`; `memory_mode` is `default` or `low`. Progress
+  callbacks receive every step, and a set `cancel_event` stops the run at the next step.
+
+### SeedVR2 from MLX-Gen packages (a pipeline of AbstractVision's own)
+
+`AbstractFramework/seedvr2-3b-8bit` runs `image_upscale` on NVIDIA cards through this backend
+(`seedvr2_torch.py`, `seedvr2_torch_nets.py`: the transformer and the 3-D autoencoder written on
+PyTorch after MLX-Gen's, with MLX-Gen's module names, so the package loads with no key mapping).
+
+- **Command.** `abstractvision upscale --provider diffusers --model AbstractFramework/seedvr2-3b-8bit
+  --image photo.png`. `upscale` defaults to the MLX-Gen provider, so `--provider diffusers` is needed on
+  an NVIDIA host. `--resolution` takes a short edge in pixels or a scale (`2x`, the command's default),
+  `--softness` 0 to 1 (the command's default 0.25), `--seed`; `--scale` is read as `--resolution
+  <scale>x`; `--quantize` is refused (the package runs at the width it is stored at).
+- **Defaults.** As on MLX-Gen: one step on a uniform schedule, four when the one-step output shows the
+  8-pixel lattice residue; wavelet color correction against the source; the source reflect-padded to
+  the 16-pixel grid; the decode tiled above one megapixel.
+- **Text embedding.** SeedVR2 conditions on a fixed text embedding (58 x 5120 values) that the
+  packages do not hold. The pipeline reads it from a `pos_emb.safetensors` or `pos_emb.pt` in the
+  package folder, else from the file named by `ABSTRACTVISION_SEEDVR2_POS_EMB`, else from the vendor's
+  file in the Hugging Face cache: `pos_emb.pt` (0.6 MB, a PyTorch pickle read with
+  `torch.load(..., weights_only=True)`) of the official `ByteDance-Seed/SeedVR2-3B` repository. Nothing
+  is fetched during restoration unless the backend may download (`allow_download`,
+  `--diffusers-allow-download`); when the file is nowhere, the request is refused with the command
+  that fetches it: `hf download ByteDance-Seed/SeedVR2-3B pos_emb.pt`.
+- **Placement.** As for the image models: with two cards the autoencoder sits on the second.
 
 ## MLX-Gen backend (local Apple-first)
 
@@ -386,8 +618,8 @@ Runtime behavior notes:
 - Local MLX-Gen runs structured control on `AbstractFramework/qwen-image-8bit` only (`QwenImageControlNet`, see [docs/api.md](../api.md#control-image-control_image)); on any other model a typed `control_image` (CLI `--control-image`) is refused with `CapabilityNotSupportedError` (`field="control_image"`), as on every other built-in backend, and is never reinterpreted as an image edit.
 - Edit strength is passed as `strength` and normalized to MLX-Gen's `image_strength` parameter where the runtime supports it.
 - Local MLX-Gen video is implemented for `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit`, and the task-specific Wan A14B packages `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` / `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`. TI2V-5B should be run at `832x480` / `480x832` or above in practice. Wan A14B dimensions must be multiples of 16 and can still be smoke-tested at `480x240`.
-- Local MLX-Gen also serves MiniMax-H3 (`MiniMaxAI/MiniMax-H3`; packages `AbstractFramework/minimax-h3-8bit`, `-bf16`, `-4bit`): a video with a synchronized stereo soundtrack, `text_to_video` and first-frame `image_to_video`. Set `base_model` to `minimax-h3-turbo-544p`, `minimax-h3-turbo` or `minimax-h3` to pick the schedule. Requests take `soundscape`, `music`, `generate_audio`, `flow_shift` (the video shift) and `audio_shift`; MLX-Gen's capability row and its own MiniMax-H3 planning code (aspect window, prompt composition, adapter check) decide what is accepted, and every value is checked before any weights load, with an error that names the field. Results are the MP4 with its AAC track plus `GeneratedAsset.audio` and `GeneratedAsset.audio_summary()`; a track MLX-Gen could not mux is kept as a WAV (a second artifact when a store is set). `preload()` loads the model without a warm-up run, as for Wan. The weights are never downloaded during generation (gated; territorial licence). See [Video with sound](../api.md#video-with-sound-minimax-h3). `abstractvision download MiniMaxAI/MiniMax-H3 --base-model minimax-h3-turbo-544p` fetches the recommended package and the Turbo adapter.
-- Every MLX-Gen request takes `cancel_event` (stopped between steps, `GenerationCancelledError`; what stays loaded per family is listed under [Host integration](../api.md#host-integration)) and load-time `quantize` (validated against the route; refused on prepared packages); `describe_routes()` returns MLX-Gen's capability rows as JSON; progress callback errors are logged and never stop a run. The backend holds one model instance: a request with another model, adapter set, `quantize` or block streaming releases the loaded one (and clears the MLX cache) before the new one loads. Result metadata names models and adapters by repo id or file name, never by local path. Diffusers (except FLUX.3, which stops between steps) and stable-diffusion.cpp check `cancel_event` before a run and refuse `quantize` and the soundtrack options; the OpenAI-compatible backend sends them to a remote that advertises them, and cancels the remote job when `cancel_event` is set (see its section above). See [Host integration](../api.md#host-integration).
+- Local MLX-Gen also serves MiniMax-H3 (`MiniMaxAI/MiniMax-H3`; packages `AbstractFramework/minimax-h3-8bit`, `-bf16`, `-4bit`): a video with a synchronized stereo soundtrack, `text_to_video` and first-frame `image_to_video`. Set `base_model` to `minimax-h3-turbo-544p`, `minimax-h3-turbo` or `minimax-h3` to pick the schedule. Requests take `soundscape`, `music`, `generate_audio`, `flow_shift` (the video shift) and `audio_shift`; MLX-Gen's capability row and its own MiniMax-H3 planning code (aspect window, prompt composition, adapter check) decide what is accepted, and every value is checked before any weights load, with an error that names the field. Results are the MP4 with its AAC track plus `GeneratedAsset.audio` and `GeneratedAsset.audio_summary()`; a track MLX-Gen could not mux is kept as a WAV (a second artifact when a store is set). `preload()` loads the model without a warm-up run, as for Wan. The weights are never downloaded during generation (gated; territorial licence). See [Video with sound](../api.md#video-with-sound-minimax-h3). `abstractvision download MiniMaxAI/MiniMax-H3 --base-model minimax-h3-turbo-544p` fetches the recommended package and the Turbo adapter. On NVIDIA cards the Diffusers backend runs the same repositories: see [MiniMax-H3 (a pipeline of AbstractVision's own)](#minimax-h3-a-pipeline-of-abstractvisions-own).
+- Every MLX-Gen request takes `cancel_event` (stopped between steps, `GenerationCancelledError`; what stays loaded per family is listed under [Host integration](../api.md#host-integration)) and load-time `quantize` (validated against the route; refused on prepared packages); `describe_routes()` returns MLX-Gen's capability rows as JSON; progress callback errors are logged and never stop a run. The backend holds one model instance: a request with another model, adapter set, `quantize` or block streaming releases the loaded one (and clears the MLX cache) before the new one loads. Result metadata names models and adapters by repo id or file name, never by local path. Diffusers (except FLUX.3 and MiniMax-H3, which stop between steps) and stable-diffusion.cpp check `cancel_event` before a run and refuse `quantize` and, except Diffusers on MiniMax-H3, the soundtrack options; the OpenAI-compatible backend sends them to a remote that advertises them, and cancels the remote job when `cancel_event` is set (see its section above). See [Host integration](../api.md#host-integration).
 - Task-specific Wan A14B uses two guidance controls. `guidance_scale` controls the primary/high-noise stage and `guidance_2` controls the second-stage/low-noise stage. `guidance_2` is a typed video request field, CLI/REPL flag `--guidance-2`, and registry parameter default; it is not passed through `extra`.
 - Wan requests can pass `max_sequence_length` through Python `extra={...}` or CLI/REPL `--max-sequence-length`.
 - Each Wan model has its own default size (`WAN_VIDEO_DEFAULT_CANVASES`): 832x480 for TI2V-5B (121 frames at 24 fps, 50 steps) and for the A14B models (81 frames at 16 fps, 40 steps). Explicit `width`, `height`, `num_frames`, `fps` and `steps` always win. The Wan VAE decode runs in overlapping spatial tiles by default; `extra={"vae_tiling": False}` / CLI `--no-vae-tiling` decodes whole frames. Measured memory per size: [FAQ](../faq.md#how-much-memory-does-wan-video-need).

@@ -26,6 +26,13 @@ from .types import (
 )
 
 
+def _has_progress_callbacks(kwargs: Dict[str, Any]) -> bool:
+    """Whether a call asks for progress (reported per image, so a batch runs image by image)."""
+    extra = kwargs.get("extra") if isinstance(kwargs.get("extra"), Mapping) else {}
+    keys = ("on_progress", "progress_event_callback", "progress_callback")
+    return any(kwargs.get(key) is not None or extra.get(key) is not None for key in keys)
+
+
 @dataclass
 class VisionManager:
     """High-level orchestrator for generative vision tasks.
@@ -202,6 +209,28 @@ class VisionManager:
         **kwargs,
     ) -> List[Union[GeneratedAsset, Dict[str, Any]]]:
         planned_seeds = self._batch_seeds(count=count, seed=kwargs.get("seed"), seeds=seeds)
+        # As `generate_image` does: a progress callback travels in `extra`, and a None one is dropped
+        # (a request takes no callback argument).
+        self._move_progress_callbacks_to_extra(kwargs)
+        batch = getattr(self.backend, "generate_images", None)
+        if len(planned_seeds) > 1 and callable(batch) and not _has_progress_callbacks(kwargs):
+            # A backend that runs several images at once (two cards) takes the whole batch.
+            backend = self._require_backend()
+            self._require_model_support("text_to_image")
+            caps = self._require_backend_support(backend, "text_to_image")
+            if kwargs.get("control_image") is None or caps is None or caps.supports_control_image:
+                normalize = getattr(backend, "normalize_image_generation_request", None)
+                requests = []
+                for planned_seed in planned_seeds:
+                    request = ImageGenerationRequest(prompt=prompt, **{**kwargs, "seed": planned_seed})
+                    requests.append(normalize(request) if callable(normalize) else request)
+                return [
+                    self._maybe_store(
+                        asset,
+                        tags={"kind": "generated_media", "modality": "image", "task": "text_to_image"},
+                    )
+                    for asset in batch(requests)
+                ]
         out: List[Union[GeneratedAsset, Dict[str, Any]]] = []
         for planned_seed in planned_seeds:
             call_kwargs = {**kwargs, "seed": planned_seed}

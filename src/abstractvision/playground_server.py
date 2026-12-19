@@ -622,9 +622,13 @@ class PlaygroundState:
             include_all_targets=False,
         ):
             registry_model_id = str(preset.upstream_repo_id or preset.repo_id)
+            # A row is listed under the repository it downloads and loads: an official Diffusers
+            # snapshot and each AbstractFramework package made from it are rows of their own, each
+            # with its own cache state. The registry entry (tasks, parameters) is the upstream model's.
             model_id = (
                 str(preset.repo_id)
-                if preset.engine in {"mflux", "mlx-gen"} and preset.target == "mlx"
+                if (preset.engine in {"mflux", "mlx-gen"} and preset.target == "mlx")
+                or (preset.engine == "diffusers" and preset.target == "diffusers")
                 else registry_model_id
             )
             try:

@@ -202,7 +202,7 @@ FLUX.3 snapshots have no `model_index.json`. The Diffusers backend recognises on
 `transformer/config.json` names `Flux3Transformer2DModel`, whatever the folder is called. A folder without that file
 (an interrupted download, or a copy of only the single-file weights at the repository root, `model.safetensors` and
 `ae.safetensors`) is not a FLUX.3 snapshot; `show-model` reports such a folder as `no model_index.json (and not a
-FLUX.3 snapshot)`. A FLUX.3 snapshot is complete only with all seven parts: `transformer/config.json`,
+FLUX.3 or MiniMax-H3 snapshot)`. A FLUX.3 snapshot is complete only with all seven parts: `transformer/config.json`,
 `transformer/*.safetensors`, `text_encoder/config.json`, `text_encoder/*.safetensors`, `text_encoder/tokenizer.json`,
 `vae/config.json` and `vae/*.safetensors`. A cached snapshot missing one is `incomplete` on both the MLX-Gen and the
 Diffusers rows, a local folder missing one is not listed, and the Diffusers backend names the missing files before
@@ -222,6 +222,98 @@ Face cache, by its repository id), so a folder named otherwise needs its base mo
 
 - `abstractvision show-model black-forest-labs/flux-3-image-klein` shows the download as `cached`.
 
+## MiniMax-H3 on the Diffusers backend refuses to run
+
+### Symptom
+
+- `CapabilityNotSupportedError` with `field="device"`: `... (MiniMax-H3) on NVIDIA CUDA devices, and
+  torch.cuda.is_available() is False here.`; or
+- `FileNotFoundError`: `The minimax-h3-turbo-544p schedule loads the adapter ... which is not in the Hugging Face
+  cache.`; or
+- `ValueError`: `... is not in the Hugging Face cache, and MiniMax-H3 weights are never downloaded during
+  generation.`, or `The cached MiniMax-H3 snapshot of ... is incomplete`; or
+- `OptionalDependencyMissingError`: `MiniMax-H3 on PyTorch needs diffusers>=0.40.0`.
+
+### Likely cause
+
+On NVIDIA cards the Diffusers backend runs MiniMax-H3 on a PyTorch pipeline of AbstractVision's own. It runs on
+CUDA devices, reads its weights and the Turbo adapter of a Turbo schedule from the Hugging Face cache only, and
+builds on the MiniMax-H3 classes of Diffusers. Each message names the one of these that is missing.
+
+### Fix
+
+- No CUDA: on Apple silicon use `--provider mlx-gen`. To run on the processor anyway, set
+  `--diffusers-device cpu` (`ABSTRACTVISION_DIFFUSERS_DEVICE=cpu`).
+- Adapter or weights not cached: run the command the message gives, for example
+  `abstractvision download AbstractFramework/minimax-h3-8bit --base-model minimax-h3-turbo-544p` (accept the
+  licence on the package page first). The base schedule `minimax-h3` loads no adapter.
+- Diffusers too old: `pip install -U "diffusers>=0.40.0"`.
+
+### Verify
+
+- `abstractvision show-model MiniMaxAI/MiniMax-H3` shows the Diffusers row of the package as `cached`, and the
+  schedule's adapter as cached.
+- `python -c "import torch; print(torch.cuda.is_available(), torch.cuda.device_count())"` prints `True` and the
+  number of cards.
+
+## Wan 2.2 on the Diffusers backend refuses to run
+
+### Symptom
+
+- `CapabilityNotSupportedError` with `field="device"`: `... (wan2.2-t2v-a14b) on NVIDIA CUDA devices, and
+  torch.cuda.is_available() is False here.`; or
+- `CapabilityNotSupportedError` with `field="image"`: `... runs text_to_video only, not image_to_video.` (or the
+  reverse); or
+- `ValueError`: `... is not in the Hugging Face cache, and Wan 2.2 (wan2.2-t2v-a14b) weights are never
+  downloaded during generation.`, or `... is incomplete: no transformer_2/`; or
+- `OptionalDependencyMissingError` naming `diffusers`, `transformers`, `accelerate` or `ftfy`.
+
+### Likely cause
+
+On NVIDIA cards the Diffusers backend runs Wan 2.2 on a PyTorch pipeline of AbstractVision's own. It runs on
+CUDA devices, reads its weights from the Hugging Face cache only, and builds on the Wan 2.2 classes of
+Diffusers. T2V-A14B generates from text only and I2V-A14B from a first frame only; TI2V-5B does both. Each
+message names the one of these that is missing.
+
+### Fix
+
+- No CUDA: on Apple silicon use `--provider mlx-gen`. To run on the processor anyway, set
+  `--diffusers-device cpu` (`ABSTRACTVISION_DIFFUSERS_DEVICE=cpu`).
+- Wrong task: use the model the message names (`wan2.2-ti2v-5b` serves both tasks).
+- Weights not cached or incomplete: run the command the message gives, for example
+  `abstractvision download AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit`.
+- A package missing: `pip install -U "abstractvision[diffusers]"`, which installs `ftfy` and a Diffusers with
+  the Wan 2.2 classes.
+
+### Verify
+
+- `abstractvision show-model Wan-AI/Wan2.2-T2V-A14B` shows the Diffusers row of the package as `cached`.
+- `python -c "import torch; print(torch.cuda.is_available(), torch.cuda.device_count())"` prints `True` and the
+  number of cards.
+
+## Writing an MP4 needs ffmpeg
+
+### Symptom
+
+- a local video request ends with `ValueError`: `Writing an MP4 needs ffmpeg: install it and put it on PATH, or
+  pip install imageio-ffmpeg (which carries one), or pip install av.`
+
+### Likely cause
+
+The Diffusers backend writes MP4 files with the `ffmpeg` on `PATH`, else with the executable the
+`imageio-ffmpeg` package carries, else with PyAV. The Diffusers install extras include `imageio-ffmpeg`; an
+environment assembled by hand may have none of the three.
+
+### Fix
+
+- `pip install imageio-ffmpeg`, or reinstall the extra (`pip install "abstractvision[diffusers]"`), or install
+  ffmpeg and put it on `PATH`.
+
+### Verify
+
+- `python -c "from abstractvision.backends import video_export; print(video_export.available_encoder())"` prints
+  `ffmpeg` or `pyav`.
+
 ## Local Diffusers `text_to_video` is experimental and currently disabled
 
 ### Symptom
@@ -233,11 +325,13 @@ Face cache, by its repository id), so a folder named otherwise needs its base mo
 
 AbstractVision intentionally quarantines the current local Diffusers
 `text_to_video` groundwork because the operator validation bar is not met yet.
-This does not apply to the MLX-Gen Wan path.
+This does not apply to the MLX-Gen Wan path, nor to MiniMax-H3 and Wan 2.2, which
+the Diffusers backend runs on pipelines of AbstractVision's own on NVIDIA cards.
 
 ### Fix
 
 - use MLX-Gen Wan locally: `abstractvision t2v --provider mlx-gen --model AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit "prompt"`; or
+- on an NVIDIA card, use Wan 2.2 through Diffusers: `abstractvision t2v --provider diffusers --model AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit "prompt"`; or
 - use the OpenAI-compatible backend when video is served remotely; or
 - follow the backlog item that tracks the local re-validation work:
   [`docs/backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md`](backlog/planned/0023_local_runtime_capability_quarantine_for_glm_mflux_and_t2v.md)

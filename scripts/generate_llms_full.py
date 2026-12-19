@@ -22,6 +22,8 @@ BUNDLE: list[BundleItem] = [
     BundleItem("docs/README.md"),
     BundleItem("docs/getting-started.md"),
     BundleItem("docs/mlx-gen-local-examples.md"),
+    BundleItem("docs/video-on-nvidia.md"),
+    BundleItem("docs/images-on-nvidia.md"),
     BundleItem("docs/api.md"),
     BundleItem("docs/architecture.md"),
     BundleItem("docs/faq.md"),

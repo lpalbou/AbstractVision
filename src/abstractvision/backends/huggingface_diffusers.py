@@ -4,18 +4,22 @@ import io
 import inspect
 import logging
 import os
-import shutil
-import subprocess
 import sys
-import tempfile
 import threading
+from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 
-from ..errors import CapabilityNotSupportedError, GpuOutOfMemoryError, OptionalDependencyMissingError
+from ..errors import (
+    CapabilityNotSupportedError,
+    GenerationCancelledError,
+    GpuOutOfMemoryError,
+    OptionalDependencyMissingError,
+)
 from ..lora_adapters import (
+    LORA_EXTRA_KEYS,
     lora_adapter_signature,
     lora_scales_for_backend,
     recommended_lora_request_overrides,
@@ -23,38 +27,60 @@ from ..lora_adapters import (
     resolved_adapter_name,
     serialize_lora_adapters,
 )
-from ..model_capabilities import VisionModelCapabilitiesRegistry, VisionTaskSpec
-from ..model_downloads import download_command
 from ..model_cache import (
     cached_hf_model_sources,
     flux3_snapshot_missing_files,
     hf_snapshot_has_incomplete_downloads,
     hf_snapshot_has_weight_files,
     hf_snapshot_is_usable,
+    hf_snapshot_missing_indexed_weight_files,
     is_diffusers_snapshot,
     is_flux3_snapshot,
-    hf_snapshot_missing_indexed_weight_files,
+    is_minimax_h3_snapshot,
     local_model_name,
+    minimax_h3_snapshot_missing_files,
     resolve_hf_repo_snapshot,
 )
+from ..model_capabilities import VisionModelCapabilitiesRegistry, VisionTaskSpec
+from ..model_downloads import download_command
 from ..types import (
     MEMORY_MODE_DEFAULT,
     MEMORY_MODE_LOW,
     MEMORY_MODE_LOWEST,
     MEMORY_MODES,
     GeneratedAsset,
+    GeneratedAudioTrack,
     ImageEditRequest,
     ImageGenerationRequest,
     ImageToVideoRequest,
     MultiAngleRequest,
     ProviderModelInfo,
     VideoGenerationRequest,
+    VideoProgressEvent,
     VisionBackendCapabilities,
 )
+from . import video_export
 from .base_backend import VisionBackend, option_is_set, raise_if_cancelled
 from .flux3_defaults import Flux3Defaults
 from .flux3_torch import Flux3References, Flux3TorchPipeline
 from .flux3_torch_lora import Flux3LoraAdapter, Flux3LoraSources
+from .minimax_h3_torch import (
+    H3_SCHEDULES,
+    MINIMAX_H3_REPO_ID,
+    H3Adapter,
+    MiniMaxH3TorchPipeline,
+    compose_prompt,
+    turbo_adapter_path,
+)
+from .wan_torch import (
+    EXPERT_ROLES,
+    WAN_KINDS,
+    WAN_MODEL_NAMES,
+    WanAdapter,
+    WanKind,
+    WanTorchPipeline,
+    wan_kind_of,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -77,6 +103,36 @@ _DIFFUSERS_CACHE_REQUIRED_FILES = (is_diffusers_snapshot,)
 _OWN_PIPELINE_KINDS = ("t2i", "i2i")
 # Its preload warm-up runs a small square, the side the MLX-Gen backend warms image families at.
 _OWN_PIPELINE_WARMUP_SIDE = 256
+# MiniMax-H3 and Wan 2.2 run on video pipelines of our own with another interface
+# (`MiniMaxH3TorchPipeline`, `WanTorchPipeline`): one object serves text-to-video and
+# image-to-video where the model takes both.
+_OWN_VIDEO_KINDS = ("t2v", "i2v")
+# The tasks an MLX-Gen image package serves on the pipelines of our own, by family (Z-Image edits
+# stay with MLX-Gen, as the catalog routes them).
+_PACKAGE_FAMILY_TASKS = {
+    "flux2": ("image_to_image", "text_to_image"),
+    "zimage": ("text_to_image",),
+    "ernie": ("text_to_image",),
+    "seedvr2": ("image_upscale",),
+}
+_VIDEO_TASKS = ("image_to_video", "text_to_video")
+# MiniMax-H3 writes 24 frames per second.
+_MINIMAX_H3_FPS = 24
+_MINIMAX_H3_DEFAULT_SCHEDULE = "minimax-h3"
+# The request options the MiniMax-H3 route applies (`supported_request_options`).
+_MINIMAX_H3_REQUEST_OPTIONS = frozenset({"soundscape", "music", "generate_audio", "audio_shift"})
+# Wan 2.2 generates a silent clip: of the soundtrack options it takes `generate_audio=False` only.
+_WAN_REQUEST_OPTIONS = frozenset({"generate_audio"})
+# The option names a Wan request may carry unset in `extra`; a set one is refused by its name.
+_WAN_READ_OPTIONS = frozenset({"soundscape", "music", "audio_shift", "generate_audio", "quantize"})
+# The `extra` keys through which a host passes its progress callbacks.
+_PROGRESS_EXTRA_KEYS = ("on_progress", "progress_event_callback", "progress_callback")
+_STEP_PROGRESS_EXTRA_KEY = "_step_progress_callback"
+# The `extra` keys every own video pipeline's request may carry: the callbacks and the LoRA
+# adapters' legacy keys.
+_OWN_VIDEO_EXTRA_KEYS = frozenset(
+    {*_PROGRESS_EXTRA_KEYS, _STEP_PROGRESS_EXTRA_KEY, *LORA_EXTRA_KEYS}
+)
 _GLM_IMAGE_FALLBACK_CHAT_TEMPLATE = (
     "{%- for m in messages -%}\n"
     "{%- if m.content is string -%}\n"
@@ -744,6 +800,12 @@ def _release_pipeline_adapters(pipe: Any) -> None:
                 method()
         except Exception:
             pass
+    if _pipe_is_own_video(pipe):
+        # Its transformer blocks, decoders and open weight files are freed by its own unload.
+        try:
+            pipe.unload()
+        except Exception:
+            logger.exception("Releasing the video pipeline failed.")
 
 
 def _return_freed_host_memory() -> None:
@@ -873,6 +935,13 @@ def _pipe_is_own(pipe: Any) -> bool:
     return bool(getattr(pipe, "_abstractvision_own_pipeline", False))
 
 
+def _pipe_is_own_video(pipe: Any) -> bool:
+    """Whether `pipe` is a video pipeline of our own (MiniMax-H3, Wan 2.2), which is driven through
+    `generate`, placed over its devices by itself and released through `unload`."""
+
+    return bool(getattr(pipe, "_abstractvision_own_video", False))
+
+
 def _reference_image_values(value: Any) -> List[Any]:
     """A request's `reference_images` as a list: one image given alone (bytes or a path) is a list
     of one."""
@@ -902,6 +971,23 @@ def _own_pipeline_default_dtype(torch: Any, device: str) -> Any:
     return torch.bfloat16
 
 
+def _packaged_image_pipeline_class(source: str, raw_model_id: Optional[str]) -> Any:
+    """The pipeline that runs an MLX-Gen image package (FLUX.2 [klein], Z-Image, ERNIE-Image) on PyTorch, or
+    None. `source` is the resolved snapshot (answered by its content) or the canonical id;
+    `raw_model_id`, the configured id when nothing is cached yet (answered by its name)."""
+
+    from .flux2_torch import Flux2TorchPipeline
+    from .ernie_torch import ErnieTorchPipeline
+    from .zimage_torch import ZImageTorchPipeline
+
+    for pipeline_class in (Flux2TorchPipeline, ZImageTorchPipeline, ErnieTorchPipeline):
+        if (source and pipeline_class.handles(source)) or (
+            raw_model_id and pipeline_class.handles(raw_model_id)
+        ):
+            return pipeline_class
+    return None
+
+
 def _move_pipe_to_device(pipe: Any, *, device: str, dtype: Any = None) -> Any:
     last_error: Optional[Exception] = None
     if dtype is not None:
@@ -923,49 +1009,181 @@ def _move_pipe_to_device(pipe: Any, *, device: str, dtype: Any = None) -> Any:
     return pipe
 
 
-def _require_ffmpeg_binary() -> str:
-    path = shutil.which("ffmpeg")
-    if path:
-        return path
-    raise ValueError(
-        "Local video export requires an `ffmpeg` executable on PATH. "
-        "Install ffmpeg and retry local text_to_video generation."
-    )
+def _video_request_number(
+    label: str, name: str, value: Any, *, positive: bool = False
+) -> float | None:
+    """A video request value as a number, or None when it is unset; `label` names the model in
+    messages. A value that is not a number is a ValueError; one that must be positive and is not
+    is refused by name."""
 
-
-def _frames_to_mp4_bytes(frames: List[Any], *, fps: int) -> bytes:
-    if not frames:
-        raise ValueError("Cannot encode a video with no frames.")
-    ffmpeg_bin = _require_ffmpeg_binary()
-    with tempfile.TemporaryDirectory(prefix="abstractvision-video-") as td:
-        root = Path(td)
-        for idx, frame in enumerate(frames):
-            frame_path = root / f"frame_{idx:05d}.png"
-            frame.save(frame_path, format="PNG")
-        out_path = root / "output.mp4"
-        common = [
-            ffmpeg_bin,
-            "-y",
-            "-loglevel",
-            "error",
-            "-framerate",
-            str(max(1, int(fps))),
-            "-i",
-            str(root / "frame_%05d.png"),
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-        ]
-        for codec in ("libx264", "mpeg4"):
-            cmd = [*common, "-c:v", codec, str(out_path)]
-            proc = subprocess.run(cmd, capture_output=True, text=True)
-            if proc.returncode == 0 and out_path.is_file():
-                return out_path.read_bytes()
-        raise ValueError(
-            "ffmpeg could not encode the generated frames into MP4. "
-            + (proc.stderr.strip() if proc.stderr else "No ffmpeg stderr output was captured.")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} {name} must be a number, got {value!r}.")
+    if positive and value <= 0:
+        raise CapabilityNotSupportedError(
+            f"{label} {name} must be positive, got {value!r}.", field=name
         )
+    return float(value)
+
+
+def _video_request_int(label: str, name: str, value: Any) -> int | None:
+    number = _video_request_number(label, name, value)
+    if number is None:
+        return None
+    if number != int(number):
+        raise ValueError(f"{label} {name} must be a whole number, got {value!r}.")
+    return int(number)
+
+
+def _refuse_unread_extra_keys(extra: dict[str, Any], read: Any, *, model: str, task: str) -> None:
+    """An `extra` key a video route does not read is refused by name, never ignored."""
+
+    unknown = sorted(
+        str(key) for key, value in extra.items() if value is not None and str(key) not in read
+    )
+    if unknown:
+        raise CapabilityNotSupportedError(
+            f"{model} {task} does not read the extra "
+            f"{'key' if len(unknown) == 1 else 'keys'} {', '.join(unknown)}.",
+            field=unknown[0] if len(unknown) == 1 else "extra",
+            supported=(),
+        )
+
+
+def _wan_missing_parts(folder: Path) -> list[str]:
+    """What a Wan 2.2 folder lacks to load: its index, or the component folders its model needs
+    (a second transformer for the two-expert models)."""
+
+    if not (folder / "model_index.json").is_file():
+        return ["model_index.json"]
+    kind = wan_kind_of(folder)
+    experts = (
+        ("transformer", "transformer_2")
+        if kind is not None and kind.has_two_experts
+        else ("transformer",)
+    )
+    components = (*experts, "text_encoder", "tokenizer", "vae", "scheduler")
+    return [f"{name}/" for name in components if not (folder / name).is_dir()]
+
+
+def _wan_conditioning_image(data: Any, *, width: int, height: int) -> tuple[Any, Any]:
+    """The first frame of a Wan image-to-video request on its canvas, and what was done to it.
+
+    As the MLX-Gen backend prepares it: the picture keeps its aspect ratio, is fitted inside the
+    canvas and centred on black (`letterbox`); one that already has the canvas's size passes
+    through. Transparency is flattened onto black. A value that is not a picture raises
+    ValueError naming `image`."""
+
+    Image = _lazy_import_pil()
+    from PIL import ImageOps
+
+    try:
+        source = Image.open(io.BytesIO(bytes(data)))
+        source.load()
+    except Exception as e:
+        raise ValueError(f"image could not be decoded as a picture: {e}") from None
+    source = ImageOps.exif_transpose(source)
+    source_width, source_height = source.size
+    if source.mode in {"RGBA", "LA"} or (source.mode == "P" and "transparency" in source.info):
+        rgba = source.convert("RGBA")
+        opaque = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+        opaque.alpha_composite(rgba)
+        source = opaque.convert("RGB")
+    else:
+        source = source.convert("RGB")
+    if width <= 0 or height <= 0:
+        return source, None  # the pipeline refuses the canvas
+    described = {
+        "source_width": source_width,
+        "source_height": source_height,
+        "conditioning_width": width,
+        "conditioning_height": height,
+    }
+    if (source_width, source_height) == (width, height):
+        return source, {"mode": "passthrough", **described}
+    fitted = ImageOps.contain(source, (width, height), method=Image.Resampling.LANCZOS)
+    pad_left = (width - fitted.width) // 2
+    pad_top = (height - fitted.height) // 2
+    canvas = Image.new("RGB", (width, height), (0, 0, 0))
+    canvas.paste(fitted, (pad_left, pad_top))
+    return canvas, {
+        "mode": "letterbox",
+        **described,
+        "fit_width": fitted.width,
+        "fit_height": fitted.height,
+        "pad_left": pad_left,
+        "pad_top": pad_top,
+        "pad_right": width - fitted.width - pad_left,
+        "pad_bottom": height - fitted.height - pad_top,
+        "background": "black",
+    }
+
+
+class _OwnVideoProgress:
+    """Delivers the progress of a video pipeline of our own to a request's callbacks.
+
+    The pipeline reports `(phase, step, total)`: `start`, `denoise` after each step, `decode`, then
+    `generated`. Event callbacks (`on_progress` and its aliases in `extra`) receive each one as a
+    VideoProgressEvent; step callbacks (`*_with_progress`, `_step_progress_callback`) receive the
+    denoising steps. A callback that raises is logged once and does not stop the run: a run stops
+    through the request's `cancel_event`, which the pipeline reads before every step.
+    """
+
+    def __init__(
+        self,
+        extra: dict[str, Any],
+        *,
+        task: str,
+        step_callback: Callable[[int, int | None], None] | None,
+        cancel_event: Any,
+    ) -> None:
+        self.task = task
+        self.event_callbacks = [
+            extra[key] for key in _PROGRESS_EXTRA_KEYS if callable(extra.get(key))
+        ]
+        self.step_callbacks = [
+            callback
+            for callback in (step_callback, extra.get(_STEP_PROGRESS_EXTRA_KEY))
+            if callable(callback)
+        ]
+        self.cancel_event = cancel_event
+        self.cancelled = False
+        self._error_logged = False
+
+    def stop_requested(self) -> bool:
+        is_set = getattr(self.cancel_event, "is_set", None)
+        if callable(is_set) and is_set():
+            self.cancelled = True
+        return self.cancelled
+
+    def __call__(self, phase: str, step: int, total: int) -> None:
+        fraction = max(0.0, min(1.0, float(step) / float(total))) if total else None
+        event = VideoProgressEvent(
+            phase=str(phase),
+            step=int(step),
+            total_steps=int(total),
+            progress=fraction,
+            step_progress=fraction,
+            task=self.task,
+            raw={"phase": str(phase), "step": int(step), "total_steps": int(total)},
+        )
+        for callback in self.event_callbacks:
+            self._deliver(callback, event)
+        if phase == "denoise":
+            for callback in self.step_callbacks:
+                self._deliver(callback, int(step), int(total))
+
+    def _deliver(self, callback: Callable[..., Any], *args: Any) -> None:
+        try:
+            callback(*args)
+        except Exception:
+            if not self._error_logged:
+                self._error_logged = True
+                logger.exception(
+                    "A progress callback raised; the run continues (set the request's cancel_event "
+                    "to stop it)."
+                )
 
 
 def _maybe_enable_video_pipeline_memory_savers(pipe: Any) -> None:
@@ -1177,6 +1395,10 @@ class HuggingFaceDiffusersBackendConfig:
     # Diffusers' model CPU offload, else sequential CPU offload; see `_cuda_offload_decision`),
     # "model" always uses model CPU offload, "sequential" always sequential, "none" never offloads.
     cpu_offload: str = "auto"
+    # MiniMax-H3 only: the schedule its weights run with (`minimax-h3`, `minimax-h3-turbo`,
+    # `minimax-h3-turbo-544p`), the same choice as the MLX-Gen backend's `base_model`. Unset, a
+    # model id that is a schedule name selects it, else `minimax-h3`. Other models do not read it.
+    base_model: str | None = None
 
 
 class HuggingFaceDiffusersVisionBackend(VisionBackend):
@@ -1191,6 +1413,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         self._fused_lora_signature: Dict[str, Optional[str]] = {}
         self._rapid_transformer_key: Optional[str] = None
         self._rapid_transformer: Any = None
+        # What the loaded own video pipeline was built with; another value builds it again.
+        self._own_video_key: tuple[Any, ...] | None = None
         self._resolved_device: Optional[str] = None
         self._capability_registry: Optional[VisionModelCapabilitiesRegistry] = None
         self._capability_registry_failed = False
@@ -1236,6 +1460,16 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
 
     def preload(self, memory_mode: Optional[str] = None, quantize: Optional[int] = None) -> None:
         with self._backend_lock:
+            video_tasks = self._own_video_tasks()
+            if video_tasks:
+                # A video pipeline of our own: its folder, its devices and (MiniMax-H3) its
+                # schedule's adapter are checked and the weight files opened. No clip is
+                # generated, so the pipeline is loaded, not warmed: its transformer is placed for
+                # the sequence length of the first request.
+                task = "text_to_video" if "text_to_video" in video_tasks else video_tasks[0]
+                mode, _quantize = self._resolve_preload_options(memory_mode, quantize, task=task)
+                self._load_own_video_pipeline(memory_mode=mode, lora_adapters=())
+                return
             kind = self._preload_pipeline_kind()
             task = {"t2v": "text_to_video", "i2i": "image_to_image"}.get(kind, "text_to_image")
             # Checked as a request of that task carrying them is (this backend takes no quantize);
@@ -1271,6 +1505,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         self._fused_lora_signature.clear()
         self._rapid_transformer_key = None
         self._rapid_transformer = None
+        self._own_video_key = None
 
         # Drop references and aggressively collect. Nothing in THIS frame may
         # still point at a pipeline when `gc.collect()` runs: a loop variable
@@ -1611,12 +1846,15 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         )
 
     def _supports_local_image_to_video(self, model_id: Optional[str] = None) -> bool:
-        _ = model_id
-        return False
+        # Only the video pipelines of our own have an image-to-video path here.
+        return "image_to_video" in self._own_video_tasks(model_id)
 
     def _supports_backend_task(self, task: str, *, model_id: Optional[str] = None) -> bool:
         if self._is_temporarily_disabled_task(task, model_id=model_id):
             return False
+        video_tasks = self._own_video_tasks(model_id)
+        if video_tasks:
+            return task in video_tasks and self._own_pipelines_run_here()
         if task == "text_to_video":
             return self._supports_local_text_to_video(model_id=model_id)
         if task == "image_to_video":
@@ -1626,6 +1864,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         return True
 
     def _supported_task_names(self, model_id: Optional[str] = None) -> List[str]:
+        if model_id is None and self._seedvr2_source() is not None:
+            # SeedVR2 from its MLX-Gen package (`seedvr2_torch`): restoration only.
+            return ["image_upscale"] if self._own_pipelines_run_here() else []
+        video_tasks = self._own_video_tasks(model_id)
+        if video_tasks:
+            # Also a folder or a mirror the registry does not list: its content names the model.
+            # Where its pipeline does not run, the model is not advertised.
+            return sorted(video_tasks) if self._own_pipelines_run_here() else []
         model_spec = None
         reg = self._registry()
         resolved_model_id = (
@@ -1649,10 +1895,19 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         requires = getattr(task_spec, "requires", None)
         if not isinstance(requires, dict):
             return True
-        required_backend = str(requires.get("backend") or "").strip().lower().replace("_", "-")
-        if not required_backend:
+        # The task's own backend, then each of `alternatives`: any of them may serve the task.
+        named = [requires, *(requires.get("alternatives") or ())]
+        backends = [
+            str(entry.get("backend") or "").strip().lower().replace("_", "-")
+            for entry in named
+            if isinstance(entry, dict)
+        ]
+        if not backends[0]:
             return True
-        return required_backend in {"diffusers", "hf-diffusers", "huggingface-diffusers"}
+        return any(
+            backend in {"diffusers", "hf-diffusers", "huggingface-diffusers"}
+            for backend in backends
+        )
 
     def _preload_pipeline_kind(self) -> str:
         tasks = set(self._supported_task_names())
@@ -1912,6 +2167,12 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         self,
         request: VideoGenerationRequest,
     ) -> VideoGenerationRequest:
+        if self._runs_minimax_h3():
+            # Checked, never rewritten: what is unset keeps the schedule's own default.
+            self._check_minimax_h3_request(request, task="text_to_video")
+            return request
+        if self._wan_kind() is not None:
+            return self._normalize_wan_request(request, task="text_to_video")
         spec = self._task_spec("text_to_video")
         if spec is None:
             return request
@@ -1951,6 +2212,11 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         self,
         request: ImageToVideoRequest,
     ) -> ImageToVideoRequest:
+        if self._runs_minimax_h3():
+            self._check_minimax_h3_request(request, task="image_to_video")
+            return request
+        if self._wan_kind() is not None:
+            return self._normalize_wan_request(request, task="image_to_video")
         spec = self._task_spec("image_to_video")
         if spec is None:
             return request
@@ -2145,14 +2411,20 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                     supports_mask = True
             else:
                 supports_mask = False
+        minimax_h3 = self._runs_minimax_h3()
+        own_video = minimax_h3 or self._wan_kind() is not None
         return VisionBackendCapabilities(
             supported_tasks=supported_tasks,
             supports_mask=supports_mask,
             supports_control_image=False,
             memory_modes=self.supported_memory_modes(),
             # cancel_event is checked before a run starts; a pipeline of our own also checks it
-            # after every step and stops there.
-            cancellation="step" if self._own_pipeline_class() is not None else "start",
+            # at every step and stops there.
+            cancellation=(
+                "step" if own_video or self._own_pipeline_class() is not None else "start"
+            ),
+            # MiniMax-H3 generates a soundtrack, Wan 2.2 a silent clip.
+            generates_audio=minimax_h3 if own_video else None,
         )
 
     def supported_memory_modes(self, task: Optional[str] = None) -> Tuple[str, ...]:
@@ -2160,9 +2432,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
 
         An explicit device decides. With "auto", macOS has no CUDA (no torch needed); elsewhere
         torch answers, imported here once (the host where it matters, which runs on torch). A
-        pipeline of our own without sequential offload lists no "lowest".
+        pipeline of our own without sequential offload lists no "lowest". MiniMax-H3 and Wan 2.2
+        list the modes of their own video pipelines (`MEMORY_MODES`), which place the transformer
+        blocks over the devices themselves and take the mode when they are built.
         """
         _ = task
+        video_pipeline = self._own_video_pipeline_class()
+        if video_pipeline is not None:
+            return tuple(video_pipeline.MEMORY_MODES)
         if self._device_is_auto() and self._resolved_device is None:
             if sys.platform == "darwin":
                 return (MEMORY_MODE_DEFAULT,)
@@ -2181,8 +2458,21 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         # A pipeline of our own that conditions on several images takes them as reference_images.
         if task == "image_to_image":
             pipeline_class = self._own_pipeline_class()
-            if pipeline_class is not None and int(getattr(pipeline_class, "reference_image_limit", 1)) > 1:
-                return frozenset({"reference_images"})
+            if pipeline_class is not None:
+                # A pipeline on an MLX-Gen image package lists the edit options it applies
+                # (Z-Image: `image_strength`, its latent image-to-image).
+                options = set(getattr(pipeline_class, "edit_request_options", ()))
+                if int(getattr(pipeline_class, "reference_image_limit", 1)) > 1:
+                    options.add("reference_images")
+                if options:
+                    return frozenset(options)
+        if task in _VIDEO_TASKS:
+            # MiniMax-H3 generates a soundtrack with its clips; Wan 2.2 takes the request that
+            # asks for none.
+            if self._runs_minimax_h3():
+                return _MINIMAX_H3_REQUEST_OPTIONS
+            if self._wan_kind() is not None:
+                return _WAN_REQUEST_OPTIONS
         return frozenset()
 
     def _drop_pipeline_locked(self, kind: str) -> None:
@@ -2266,6 +2556,13 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                     for config in root.rglob("transformer/config.json")
                     if is_flux3_snapshot(config.parent.parent)
                     and not flux3_snapshot_missing_files(config.parent.parent)
+                ]
+                # A MiniMax-H3 folder is listed the same way, whether or not it carries an index.
+                folders += [
+                    config.parent.parent
+                    for config in root.rglob("transformer/config.json")
+                    if is_minimax_h3_snapshot(config.parent.parent)
+                    and not minimax_h3_snapshot_missing_files(config.parent.parent)
                 ]
             except Exception:
                 continue
@@ -2437,7 +2734,9 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         ]:
             if model_id in seen:
                 continue
-            tasks = ["image_to_image", "text_to_image"]
+            tasks = self._discovered_model_tasks(str(model_id))
+            if not tasks:
+                continue  # a folder whose pipeline does not run here is not offered
             add_model(
                 str(model_id),
                 tasks=tasks,
@@ -2446,7 +2745,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                     "discovered": True,
                     "notes": (
                         "Discovered from local Diffusers cache metadata "
-                        "(model_index.json present, or a FLUX.3 transformer config)."
+                        "(model_index.json present, or a FLUX.3 or MiniMax-H3 transformer config)."
                     ),
                 },
             )
@@ -2674,6 +2973,9 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             pass
 
     def _get_or_load_pipeline(self, kind: str, *, memory_mode: str) -> Any:
+        # A model with a video pipeline of our own loads through `_load_own_video_pipeline`; no
+        # vendor pipeline reads its folder.
+        self._refuse_image_task_on_own_video_model()
         # The least CPU offload the calling request's mode needs; a pipeline loaded with less is reloaded.
         floor = _MEMORY_MODE_OFFLOAD_FLOOR[memory_mode]
         existing = self._pipelines.get(kind)
@@ -3017,7 +3319,11 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         source = str(snapshot) if snapshot is not None else self._canonical_model_id()
         if source and Flux3TorchPipeline.handles(source):
             return Flux3TorchPipeline
-        return None
+        # FLUX.2 [klein] and Z-Image from their MLX-Gen packages (`flux2_torch`, `zimage_torch`);
+        # the official Diffusers snapshots keep the vendor pipelines.
+        return _packaged_image_pipeline_class(
+            source, None if snapshot is not None else str(self._cfg.model_id or "").strip()
+        )
 
     def _refuse_what_the_own_pipeline_lacks(self, request: Any, *, task: str) -> None:
         """A pipeline of our own applies an option or refuses it by name, before anything loads: LoRA
@@ -3149,6 +3455,1015 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         raise CapabilityNotSupportedError(
             f"The Diffusers backend runs {self._cfg.model_id} for text_to_image and image_to_image only."
         )
+
+    # Video models that run on a pipeline of our own: MiniMax-H3 (`MiniMaxH3TorchPipeline`, a clip
+    # with a soundtrack) and Wan 2.2 (`WanTorchPipeline`, a silent clip). Both are driven through
+    # `generate`, place their weights over the devices themselves and are released by `unload`.
+
+    def _runs_minimax_h3(self, model_id: str | None = None) -> bool:
+        """Whether a model (the configured one when None) is MiniMax-H3, which runs on
+        `MiniMaxH3TorchPipeline` in place of a vendor pipeline. A local folder answers by its
+        content, the released snapshot or a package under any name; a name the catalog lists
+        (a repository, an alias, a schedule name) by the pipeline's own list of names; any other
+        repository id (a mirror) by its cached snapshot, a partial one included."""
+        raw = str(model_id if model_id is not None else self._cfg.model_id or "").strip()
+        if not raw:
+            return False
+        if MiniMaxH3TorchPipeline.handles(raw):
+            return True
+        if "/" not in raw or Path(raw).expanduser().exists():
+            return False
+        reg = self._registry()
+        if reg is not None:
+            try:
+                return MiniMaxH3TorchPipeline.handles(str(reg.get(raw).model_id))
+            except Exception:
+                pass  # not a catalog name: its snapshot answers
+        snapshot = self._resolve_snapshot_dir(raw) or self._resolve_any_snapshot_dir(raw)
+        return snapshot is not None and MiniMaxH3TorchPipeline.handles(str(snapshot))
+
+    def _wan_kind(self, model_id: str | None = None) -> WanKind | None:
+        """Which Wan 2.2 model a model (the configured one when None) is, or None for any other:
+        TI2V-5B, T2V-A14B or I2V-A14B, which run on `WanTorchPipeline`. A local folder answers by
+        its `model_index.json`, an official snapshot or a package under any name; a name the
+        pipeline or the catalog lists by that name (a catalog entry by the repositories it
+        downloads); any other repository id (a mirror) by its cached snapshot."""
+        raw = str(model_id if model_id is not None else self._cfg.model_id or "").strip()
+        if not raw:
+            return None
+        folder = Path(raw).expanduser()
+        if folder.is_dir():
+            return wan_kind_of(folder)
+        named = WAN_MODEL_NAMES.get(raw.lower())
+        if named:
+            return WAN_KINDS[named]
+        reg = self._registry()
+        if reg is not None:
+            try:
+                downloads = reg.get(raw).downloads
+            except Exception:
+                downloads = None  # not a catalog name: its snapshot answers
+            if downloads is not None:
+                for download in downloads:
+                    named = WAN_MODEL_NAMES.get(str(download.repo_id).lower())
+                    if named:
+                        return WAN_KINDS[named]
+                return None
+        if "/" not in raw or folder.exists():
+            return None
+        snapshot = self._resolve_snapshot_dir(raw) or self._resolve_any_snapshot_dir(raw)
+        return wan_kind_of(snapshot) if snapshot is not None else None
+
+    def _own_video_tasks(self, model_id: str | None = None) -> tuple[str, ...]:
+        """The video tasks a model's own pipeline serves; empty for a model that runs on none of
+        them. MiniMax-H3 and Wan 2.2 TI2V-5B serve both, T2V-A14B text-to-video only and I2V-A14B
+        image-to-video only."""
+        if self._runs_minimax_h3(model_id):
+            return _VIDEO_TASKS
+        kind = self._wan_kind(model_id)
+        if kind is None:
+            return ()
+        if kind.image == "never":
+            return ("text_to_video",)
+        if kind.image == "required":
+            return ("image_to_video",)
+        return _VIDEO_TASKS
+
+    def _own_pipelines_run_here(self) -> bool:
+        """Whether the pipelines of AbstractVision's own that run on NVIDIA cards (MiniMax-H3, Wan 2.2,
+        SeedVR2 and the image packages) run with this configuration on this host. A device named
+        `cpu` runs them on the processor; otherwise the host needs an NVIDIA card, as the catalog
+        counts it (`local_model_profile`), so that a listing never offers what a request refuses."""
+        configured = str(getattr(self._cfg, "device", "") or "").strip().lower()
+        if configured == "cpu" or configured.startswith("cpu:"):
+            return True
+        from ..model_downloads import local_model_profile
+
+        return local_model_profile() == "cuda"
+
+    def _discovered_model_tasks(self, model_id: str) -> List[str]:
+        """What a cached or local folder is listed for, by its content: MiniMax-H3 and Wan 2.2
+        generate video and an MLX-Gen image package serves its family's tasks, both only where
+        their pipelines run here; any other snapshot the vendor pipelines' image tasks."""
+        video = sorted(self._own_video_tasks(model_id))
+        if video:
+            return video if self._own_pipelines_run_here() else []
+        from .image_packages import package_family
+
+        folder = Path(model_id).expanduser()
+        snapshot = (
+            folder
+            if folder.is_dir()
+            else self._resolve_snapshot_dir(model_id) or self._resolve_any_snapshot_dir(model_id)
+        )
+        family = package_family(snapshot) if snapshot is not None else None
+        if family is None:
+            return ["image_to_image", "text_to_image"]
+        if not self._own_pipelines_run_here():
+            return []
+        return list(_PACKAGE_FAMILY_TASKS.get(family, ("image_to_image", "text_to_image")))
+
+    def _own_video_label(self) -> str:
+        """How messages name the configured model's family: `MiniMax-H3`, or the Wan model's key."""
+        if self._runs_minimax_h3():
+            return "MiniMax-H3"
+        kind = self._wan_kind()
+        return kind.key if kind is not None else ""
+
+    def _own_video_pipeline_class(self) -> Any:
+        if self._runs_minimax_h3():
+            return MiniMaxH3TorchPipeline
+        return WanTorchPipeline if self._wan_kind() is not None else None
+
+    def _refuse_image_task_on_own_video_model(self) -> None:
+        tasks = self._own_video_tasks()
+        if tasks:
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {self._cfg.model_id} ({self._own_video_label()}) for "
+                f"{' and '.join(sorted(tasks, reverse=True))} only."
+            )
+
+    def _refuse_video_task_the_model_lacks(self, task: str) -> None:
+        """T2V-A14B generates from text alone and I2V-A14B animates a first frame: the other task
+        is refused by name before anything loads."""
+        tasks = self._own_video_tasks()
+        if not tasks or task in tasks:
+            return
+        label = self._own_video_label()
+        if task == "image_to_video":
+            reason = "generates from text alone and takes no first frame"
+            other = "wan2.2-ti2v-5b or wan2.2-i2v-a14b"
+        else:
+            reason = "animates a first frame and needs an image"
+            other = "wan2.2-ti2v-5b or wan2.2-t2v-a14b"
+        raise CapabilityNotSupportedError(
+            f"{self._cfg.model_id} ({label}) {reason}: it runs {tasks[0]} only, not {task}. "
+            f"Use {other} for {task}.",
+            field="image",
+        )
+
+    # Where the weights of an own video pipeline come from.
+
+    def _own_video_catalog_repositories(self, name: str) -> list[str]:
+        """The repositories the catalog lists for the model `name` on this backend, in its order."""
+        reg = self._registry()
+        if reg is None:
+            return []
+        try:
+            downloads = reg.get(name).downloads
+        except Exception:
+            return []
+        repos: list[str] = []
+        for download in downloads:
+            repo = str(download.repo_id)
+            if str(download.engine).strip().lower() == "diffusers" and repo not in repos:
+                repos.append(repo)
+        return repos
+
+    def _own_video_download_hint(self, repo_id: str, base_model: str | None = None) -> str:
+        try:
+            return f"`{download_command(repo_id, engine='diffusers', base_model=base_model)}`"
+        except ValueError:
+            return f"fetch it from https://huggingface.co/{repo_id}"
+
+    def _cached_own_video_repository(
+        self,
+        repo_id: str,
+        *,
+        label: str,
+        catalog: Sequence[str],
+        missing_parts: Callable[[Path], list[str]],
+        base_model: str | None = None,
+    ) -> Path:
+        """The complete cached snapshot of one repository; an incomplete or absent one is named
+        with the command that fetches it. These weights are never fetched by a generation."""
+        snapshot = self._resolve_snapshot_dir(repo_id)
+        if snapshot is not None:
+            return snapshot
+        how = self._own_video_download_hint(repo_id, base_model)
+        partial = self._resolve_any_snapshot_dir(repo_id)
+        if partial is not None:
+            details: list[str] = []
+            if hf_snapshot_has_incomplete_downloads(partial):
+                details.append("interrupted download markers were found")
+            missing = missing_parts(partial)
+            if missing:
+                details.append(f"{label} files are missing ({', '.join(missing)})")
+            shards = hf_snapshot_missing_indexed_weight_files(partial)
+            if shards:
+                preview = ", ".join(shards[:4]) + (", ..." if len(shards) > 4 else "")
+                details.append(f"indexed shard files are missing ({preview})")
+            raise ValueError(
+                f"The cached {label} snapshot of {repo_id!r} is incomplete: {partial} "
+                f"({'; '.join(details) or 'required files are missing'}). Complete it with {how}."
+            )
+        cached = [
+            repo
+            for repo in catalog
+            if repo != repo_id and self._resolve_snapshot_dir(repo) is not None
+        ]
+        other = (
+            f" The cache holds {', '.join(cached)}: name it as the model to run it."
+            if cached
+            else ""
+        )
+        raise ValueError(
+            f"{repo_id!r} is not in the Hugging Face cache, and {label} weights are never "
+            f"downloaded during generation. Download it first: {how}.{other}"
+        )
+
+    def _own_video_root(
+        self,
+        *,
+        label: str,
+        catalog: Sequence[str],
+        missing_parts: Callable[[Path], list[str]],
+        base_model: str | None = None,
+        several_hint: str = "",
+    ) -> Path:
+        """The folder the pipeline reads: the configured folder, the cached snapshot of the
+        configured repository (a catalog repository, a package named without its owner, or a
+        mirror), or, for a name that stands for the model and not for one repository (a catalog
+        key, a MiniMax-H3 schedule name), the one catalog repository the cache holds."""
+        model = str(self._cfg.model_id or "").strip()
+        local = Path(model).expanduser()
+        if local.is_dir():
+            missing = missing_parts(local)
+            if missing:
+                raise ValueError(
+                    f"The {label} folder {str(local)!r} is incomplete: no {', '.join(missing)}."
+                )
+            return local
+        cached_repository = {
+            "label": label,
+            "catalog": catalog,
+            "missing_parts": missing_parts,
+            "base_model": base_model,
+        }
+        repositories = {repo.lower(): repo for repo in catalog}
+        packages = {
+            repo.rsplit("/", 1)[-1].lower(): repo
+            for repo in catalog
+            if repo.lower().startswith("abstractframework/")
+        }
+        named = repositories.get(model.lower()) or packages.get(model.lower())
+        if named:
+            return self._cached_own_video_repository(named, **cached_repository)
+        if "/" in model:
+            reg = self._registry()
+            try:
+                listed = reg is not None and reg.get(model) is not None
+            except Exception:
+                listed = False
+            if not listed:
+                # A mirror: its own snapshot, or nothing.
+                return self._cached_own_video_repository(model, **cached_repository)
+        cached = [
+            (repo, snapshot)
+            for repo, snapshot in ((repo, self._resolve_snapshot_dir(repo)) for repo in catalog)
+            if snapshot is not None
+        ]
+        if len(cached) == 1:
+            return cached[0][1]
+        if cached:
+            raise ValueError(
+                f"{model!r} names {label}, and the Hugging Face cache holds several of its "
+                f"repositories: {', '.join(repo for repo, _ in cached)}. Name one of them as the "
+                f"model{several_hint}."
+            )
+        first = catalog[0] if catalog else model
+        raise ValueError(
+            f"{model!r} names {label}, and the Hugging Face cache holds none of its repositories"
+            + (f" ({', '.join(catalog)})" if catalog else "")
+            + f". {label} weights are never downloaded during generation. Download one first: "
+            f"{self._own_video_download_hint(first, base_model)}."
+        )
+
+    def _own_video_devices(self, torch: Any, label: str) -> list[str] | None:
+        """The devices the pipeline spreads its transformer over, from the configured `device`:
+        None (the pipeline's own default, every visible CUDA device) for "auto" and "cuda", one
+        card for "cuda:N", the processor only when "cpu" is configured. Without CUDA, "auto" is
+        refused instead of running on the processor."""
+        configured = str(getattr(self._cfg, "device", "") or "").strip().lower()
+        if self._device_is_auto() or configured in {"cuda", "gpu"}:
+            cuda = getattr(torch, "cuda", None)
+            if cuda is None or not cuda.is_available():
+                raise CapabilityNotSupportedError(
+                    f"The Diffusers backend runs {self._cfg.model_id} ({label}) on NVIDIA CUDA "
+                    "devices, and torch.cuda.is_available() is False here. On Apple silicon the "
+                    "MLX-Gen backend runs it. To run it on the processor, which is far slower, "
+                    "configure device='cpu' (ABSTRACTVISION_DIFFUSERS_DEVICE=cpu, --diffusers-device cpu).",
+                    field="device",
+                    supported=("cuda", "cuda:N", "cpu"),
+                )
+            return None
+        if configured == "cpu":
+            return ["cpu"]
+        if configured.startswith("cuda:"):
+            _require_device_available(torch, configured)
+            return [configured]
+        raise CapabilityNotSupportedError(
+            f"The Diffusers backend runs {self._cfg.model_id} ({label}) on CUDA devices or, when "
+            f"configured explicitly, on the processor; device={self._cfg.device!r} is neither.",
+            field="device",
+            supported=("auto", "cuda", "cuda:N", "cpu"),
+        )
+
+    def _refuse_own_video_variant(self) -> None:
+        variant = str(getattr(self._cfg, "variant", "") or "").strip()
+        if variant:
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {self._cfg.model_id} on its own pipeline, which loads "
+                f"the folder's components and no weight variant, got variant={variant!r}.",
+                field="variant",
+                supported=(),
+            )
+
+    def _own_video_dtype(self, torch: Any) -> Any:
+        """The configured dtype, bfloat16 or float32; None leaves the pipeline its own default."""
+        dtype = _torch_dtype_from_str(torch, self._cfg.torch_dtype)
+        if dtype is not None and dtype not in (torch.bfloat16, torch.float32):
+            raise CapabilityNotSupportedError(
+                f"The Diffusers backend runs {self._cfg.model_id} in bfloat16 or float32, "
+                f"not torch_dtype={self._cfg.torch_dtype!r}.",
+                field="torch_dtype",
+                supported=("bfloat16", "float32"),
+            )
+        return dtype
+
+    def _own_video_adapter_files(
+        self, lora_adapters: Sequence[Any]
+    ) -> list[tuple[Any, str, float]]:
+        """Each of a request's adapters with the file it names and its scale. A file that is not
+        on disk or in the cache is named; it is fetched only where downloads are allowed."""
+        files: list[tuple[Any, str, float]] = []
+        with _hf_offline_env(not bool(self._cfg.allow_download)):
+            for spec, scale in zip(lora_adapters, lora_scales_for_backend(lora_adapters) or []):
+                path = Flux3LoraSources.resolve(
+                    spec,
+                    local_files_only=not self._may_download(str(spec.source)),
+                    cache_dir=str(self._cfg.cache_dir) if self._cfg.cache_dir else None,
+                )
+                files.append((spec, str(path), float(scale)))
+        return files
+
+    def _hold_own_video_pipeline(self, key: tuple[Any, ...], build: Callable[[], Any]) -> Any:
+        """The loaded pipeline when it was built with `key` (its folder, devices, dtype, memory
+        mode and adapter files, all fixed when a pipeline is built), else the one `build` makes
+        after the loaded one is released. One object serves both video kinds."""
+        existing = self._pipelines.get(_OWN_VIDEO_KINDS[0])
+        if existing is not None and key == self._own_video_key:
+            return existing
+        if existing is not None:
+            existing = None
+            self._release_own_video_pipeline()
+        pipe = build()
+        pipe._abstractvision_own_video = True
+        for kind in _OWN_VIDEO_KINDS:
+            self._set_pipeline(kind, pipe)
+        self._own_video_key = key
+        return pipe
+
+    def _release_own_video_pipeline(self) -> None:
+        self._drop_pipeline_locked(_OWN_VIDEO_KINDS[0])
+        self._own_video_key = None
+
+    def _load_own_video_pipeline(self, *, memory_mode: str, lora_adapters: Sequence[Any]) -> Any:
+        if self._runs_minimax_h3():
+            return self._load_minimax_h3_pipeline(
+                memory_mode=memory_mode, lora_adapters=lora_adapters
+            )
+        return self._load_wan_pipeline(memory_mode=memory_mode, lora_adapters=lora_adapters)
+
+    def _run_own_video(
+        self,
+        relay: _OwnVideoProgress,
+        generate: Callable[[], Any],
+        *,
+        memory_mode: str,
+        task: str,
+        modes: Sequence[str],
+    ) -> Any:
+        """One `generate` of an own video pipeline. A run its `cancel_event` stopped raises
+        GenerationCancelledError (the pipelines stop with a RuntimeError when `cancelled` answers
+        True), a CUDA out-of-memory a GpuOutOfMemoryError that names the lower modes."""
+        try:
+            # Tokenizers and processors load from the folder; nothing is fetched.
+            with _hf_offline_env(True):
+                return generate()
+        except Exception as e:
+            if relay.cancelled and isinstance(e, RuntimeError):
+                raise GenerationCancelledError(
+                    "The request was cancelled (cancel_event is set)."
+                ) from e
+            torch = sys.modules.get("torch")
+            if torch is not None and isinstance(e, torch.cuda.OutOfMemoryError):
+                raise self._own_video_out_of_memory_error(
+                    e, memory_mode, task=task, modes=modes
+                ) from e
+            raise
+
+    def _own_video_out_of_memory_error(
+        self, error: Exception, memory_mode: str, *, task: str, modes: Sequence[str]
+    ) -> GpuOutOfMemoryError:
+        """A clear message for a CUDA out-of-memory during an own video pipeline's run, after the
+        failed attempt's cached blocks are returned so the next request can run."""
+        try:
+            import traceback
+
+            # The traceback pins the tensors the failed step allocated.
+            traceback.clear_frames(error.__traceback__)
+            _lazy_import_torch().cuda.empty_cache()
+        except Exception:
+            pass
+        modes = tuple(modes)
+        lower = list(modes[modes.index(memory_mode) + 1 :]) if memory_mode in modes else []
+        advice = (
+            f"memory_mode={' or '.join(repr(mode) for mode in lower)} lowers the peak, as does"
+            if lower
+            else "This is the lowest memory mode; what lowers the peak is"
+        )
+        return GpuOutOfMemoryError(
+            f"The GPU ran out of memory generating {task} with {self._cfg.model_id} "
+            f"(memory_mode={memory_mode!r}). {advice} a shorter clip or a smaller canvas."
+        )
+
+    def _own_video_asset(
+        self,
+        pipe: Any,
+        relay: _OwnVideoProgress,
+        output: Any,
+        *,
+        lora_adapters: Sequence[Any],
+        named: dict[str, Any],
+        audio: Any = None,
+        sample_rate: int | None = None,
+    ) -> GeneratedAsset:
+        """The clip an own video pipeline returned, as an MP4 asset.
+
+        The metadata holds what the pipeline reports about the run, then the export (encoder,
+        codecs, whether a soundtrack is in the file), then `named`: the keys this backend sets,
+        under the names the MLX-Gen backend uses. A run in "low" or "lowest" freed the
+        transformer and the decoders, so the emptied pipeline is released, not kept as a loaded
+        model."""
+        mp4, export = video_export.encode_mp4(
+            output.frames, output.fps, audio=audio, sample_rate=sample_rate
+        )
+        engine = dict(output.metadata)
+        steps = int(engine.get("steps") or 0)
+        relay("complete", steps, steps)
+        meta: dict[str, Any] = {
+            **engine,
+            **export,
+            "source": "diffusers",
+            "model_id": self._cfg.model_id,
+            "model": local_model_name(str(pipe.weights.root)),
+            "num_frames": engine.get("frames"),
+            **named,
+        }
+        if lora_adapters:
+            serialized = serialize_lora_adapters(lora_adapters)
+            meta["lora_signature"] = lora_adapter_signature(lora_adapters)
+            meta["requested_lora_adapters"] = serialized
+            meta["applied_lora_adapters"] = serialized
+        if engine.get("transformer_released"):
+            pipe = None
+            self._release_own_video_pipeline()
+        track = None
+        if audio is not None:
+            track = GeneratedAudioTrack(
+                sample_rate=int(sample_rate or 0),
+                channels=int(audio.shape[0]),
+                duration_seconds=float(audio.shape[-1]) / float(sample_rate or 1),
+                muxed=bool(export.get("audio_muxed")),
+                codec=export.get("audio_codec"),
+            )
+        return GeneratedAsset(
+            media_type="video", data=mp4, mime_type="video/mp4", metadata=meta, audio=track
+        )
+
+    def _generate_own_video(
+        self,
+        request: VideoGenerationRequest | ImageToVideoRequest,
+        *,
+        task: str,
+        progress_callback: Callable[[int, int | None], None] | None = None,
+    ) -> GeneratedAsset:
+        self._refuse_video_task_the_model_lacks(task)
+        if self._runs_minimax_h3():
+            return self._generate_minimax_h3(
+                request, task=task, progress_callback=progress_callback
+            )
+        return self._generate_wan(request, task=task, progress_callback=progress_callback)
+
+    # MiniMax-H3.
+
+    def _minimax_h3_schedule(self) -> str:
+        """The schedule the weights run with: the configured `base_model`, else the model id when
+        it is a schedule name, else the base schedule. The MLX-Gen backend's `base_model` makes
+        the same choice with the same three names."""
+        configured = str(getattr(self._cfg, "base_model", None) or "").strip().lower()
+        if configured:
+            if configured not in H3_SCHEDULES:
+                raise ValueError(
+                    f"base_model={self._cfg.base_model!r} is not a MiniMax-H3 schedule. "
+                    f"Choose one of: {', '.join(sorted(H3_SCHEDULES))}."
+                )
+            return configured
+        named = str(self._cfg.model_id or "").strip().lower()
+        return named if named in H3_SCHEDULES else _MINIMAX_H3_DEFAULT_SCHEDULE
+
+    def _minimax_h3_root(self) -> Path:
+        schedule = self._minimax_h3_schedule()
+        return self._own_video_root(
+            label="MiniMax-H3",
+            catalog=self._own_video_catalog_repositories(MINIMAX_H3_REPO_ID),
+            missing_parts=minimax_h3_snapshot_missing_files,
+            # The command that fetches the weights also fetches a Turbo schedule's adapter.
+            base_model=schedule if H3_SCHEDULES[schedule].is_turbo else None,
+            several_hint="; base_model selects the schedule",
+        )
+
+    def _minimax_h3_adapters(self, schedule: str, lora_adapters: Sequence[Any]) -> list[H3Adapter]:
+        """The adapter files the pipeline is built with: the Turbo adapter of the schedule first,
+        from the cache (a missing one raises with the command that fetches it), then the
+        request's adapters at their scales."""
+        turbo = turbo_adapter_path(
+            schedule, cache_dir=str(self._cfg.cache_dir) if self._cfg.cache_dir else None
+        )
+        requested = [
+            H3Adapter(path=path, scale=scale)
+            for _spec, path, scale in self._own_video_adapter_files(lora_adapters)
+        ]
+        if turbo is None:
+            return requested
+
+        def is_turbo(adapter: H3Adapter) -> bool:
+            try:
+                return os.path.samefile(adapter.path, turbo)
+            except OSError:
+                return False
+
+        # A request that lists the schedule's own adapter (as an MLX-Gen request must, to keep
+        # it) decides its scale; the file is then not loaded a second time.
+        if any(is_turbo(adapter) for adapter in requested):
+            return requested
+        return [H3Adapter(path=str(turbo), scale=1.0), *requested]
+
+    def _load_minimax_h3_pipeline(self, *, memory_mode: str, lora_adapters: Sequence[Any]) -> Any:
+        """The MiniMax-H3 pipeline for these settings: the loaded one when it was built with the
+        same folder, schedule, devices, dtype, memory mode and adapter files, else a new one."""
+        self._refuse_own_video_variant()
+        MiniMaxH3TorchPipeline.require_runtime()
+        torch = _lazy_import_torch()
+        dtype = self._own_video_dtype(torch)
+        schedule = self._minimax_h3_schedule()
+        devices = self._own_video_devices(torch, "MiniMax-H3")
+        root = self._minimax_h3_root()
+        adapters = self._minimax_h3_adapters(schedule, lora_adapters)
+        key = (
+            "minimax-h3",
+            str(root),
+            schedule,
+            tuple(devices) if devices is not None else None,
+            str(dtype),
+            memory_mode,
+            tuple((adapter.path, adapter.scale) for adapter in adapters),
+        )
+        return self._hold_own_video_pipeline(
+            key,
+            lambda: MiniMaxH3TorchPipeline(
+                root,
+                schedule=schedule,
+                devices=devices,
+                adapters=adapters,
+                memory_mode=memory_mode,
+                dtype=dtype,
+                log=logger.info,
+            ),
+        )
+
+    def _check_minimax_h3_request(self, request: Any, *, task: str) -> None:
+        """A MiniMax-H3 request is checked before anything loads. What the model does not take
+        is refused by name with CapabilityNotSupportedError (a negative prompt, a guidance scale
+        other than 1.0, a second guidance scale, a frame rate other than the 24 it writes, an
+        `extra` key the route does not read, an adapter for another component); a value of the
+        wrong type, or two values that contradict each other, is a ValueError. The pipeline
+        itself refuses a canvas, a frame count or a step count outside what it runs."""
+        model = self._cfg.model_id
+        label = "MiniMax-H3"
+        if option_is_set(request.negative_prompt):
+            raise CapabilityNotSupportedError(
+                f"{model} (MiniMax-H3) takes no negative_prompt.",
+                field="negative_prompt",
+                supported=(),
+            )
+        guidance = _video_request_number(label, "guidance_scale", request.guidance_scale)
+        if guidance is not None and guidance != 1.0:
+            raise CapabilityNotSupportedError(
+                f"{model} (MiniMax-H3) runs without classifier-free guidance and takes no "
+                f"guidance_scale (leave it unset, or 1.0), got {request.guidance_scale!r}.",
+                field="guidance_scale",
+                supported=(),
+            )
+        if request.guidance_2 is not None:
+            raise CapabilityNotSupportedError(
+                f"{model} (MiniMax-H3) has one transformer and takes no guidance_2.",
+                field="guidance_2",
+                supported=(),
+            )
+        fps = _video_request_number(label, "fps", request.fps)
+        if fps is not None and fps != _MINIMAX_H3_FPS:
+            raise CapabilityNotSupportedError(
+                f"{model} (MiniMax-H3) writes {_MINIMAX_H3_FPS} frames per second, got fps={request.fps!r}.",
+                field="fps",
+                supported=(_MINIMAX_H3_FPS,),
+            )
+        extra = request.extra if isinstance(request.extra, dict) else {}
+        # Before `resolve_memory_request` runs, `extra` may still carry the options it reads.
+        read = _OWN_VIDEO_EXTRA_KEYS | _MINIMAX_H3_REQUEST_OPTIONS | {"memory_mode"}
+        _refuse_unread_extra_keys(extra, read, model=f"{model} (MiniMax-H3)", task=task)
+        for adapter in resolve_request_lora_adapters(request.lora_adapters, extra=extra):
+            if adapter.target_role and adapter.target_role != "transformer":
+                raise CapabilityNotSupportedError(
+                    f"{model} (MiniMax-H3) takes LoRA adapters on its transformer only, got "
+                    f"target_role={adapter.target_role!r}.",
+                    field="lora_adapters",
+                    supported=("transformer",),
+                )
+        prompt = request.prompt
+        if prompt is not None and not isinstance(prompt, str):
+            raise ValueError(f"MiniMax-H3 prompt must be a string, got {type(prompt).__name__}.")
+        if not str(prompt or "").strip():
+            raise ValueError("MiniMax-H3 needs a prompt (the integrated_multimodal_description).")
+        sections = {}
+        for name in ("soundscape", "music"):
+            value = getattr(request, name, None)
+            if value is None:
+                value = extra.get(name)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"MiniMax-H3 {name} must be a string, got {type(value).__name__}.")
+            sections[name] = value
+        generate_audio = request.generate_audio
+        if generate_audio is None:
+            generate_audio = extra.get("generate_audio")
+        if generate_audio is not None and not isinstance(generate_audio, bool):
+            raise ValueError(
+                f"MiniMax-H3 generate_audio must be true or false, got {generate_audio!r}."
+            )
+        if (request.width is None) != (request.height is None):
+            raise ValueError("MiniMax-H3 width and height must be given together, or neither.")
+        for name in ("width", "height", "num_frames", "steps", "seed"):
+            value = _video_request_int(label, name, getattr(request, name))
+            # A zero step or frame count is refused here as the pipeline refuses it.
+            if name in ("num_frames", "steps") and value is not None and value < 1:
+                raise CapabilityNotSupportedError(
+                    f"MiniMax-H3 {name} must be at least 1, got {value}.", field=name
+                )
+        _video_request_number(label, "flow_shift", request.flow_shift, positive=True)
+        audio_shift = (
+            request.audio_shift if request.audio_shift is not None else extra.get("audio_shift")
+        )
+        _video_request_number(label, "audio_shift", audio_shift, positive=True)
+        try:
+            # The pipeline's own composition, for its verdict on a section given twice.
+            compose_prompt(str(prompt), sections["soundscape"], sections["music"])
+        except ValueError as e:
+            raise ValueError(f"MiniMax-H3 prompt: {e}") from None
+
+    def _generate_minimax_h3(
+        self,
+        request: VideoGenerationRequest | ImageToVideoRequest,
+        *,
+        task: str,
+        progress_callback: Callable[[int, int | None], None] | None = None,
+    ) -> GeneratedAsset:
+        """One MiniMax-H3 clip, with its soundtrack unless the request asks for none, as an MP4.
+
+        The request's values reach the pipeline as they are: what is unset keeps the schedule's
+        default (steps, shifts, canvas; a keyframe's own shape picks the canvas). `flow_shift` is
+        the video shift. The first frame is the request's `image`; no request field carries a
+        closing keyframe, so none is passed.
+        """
+        label = "MiniMax-H3"
+        with self._backend_lock:
+            request, memory_mode = self.resolve_memory_request(request, task=task)
+            self._check_minimax_h3_request(request, task=task)
+            extra = dict(request.extra or {})
+            lora_adapters = resolve_request_lora_adapters(request.lora_adapters, extra=extra)
+            keyframe = None
+            if task == "image_to_video":
+                try:
+                    keyframe = self._pil_from_bytes(request.image)
+                except Exception as e:
+                    raise ValueError(
+                        f"MiniMax-H3 image is not an image this backend can read: {e}"
+                    ) from e
+            pipe = self._load_minimax_h3_pipeline(
+                memory_mode=memory_mode, lora_adapters=lora_adapters
+            )
+            relay = _OwnVideoProgress(
+                extra,
+                task=task,
+                step_callback=progress_callback,
+                cancel_event=request.cancel_event,
+            )
+            generate_audio = (
+                True if request.generate_audio is None else bool(request.generate_audio)
+            )
+            output = self._run_own_video(
+                relay,
+                lambda: pipe.generate(
+                    str(request.prompt),
+                    soundscape=request.soundscape,
+                    music=request.music,
+                    image=keyframe,
+                    width=_video_request_int(label, "width", request.width),
+                    height=_video_request_int(label, "height", request.height),
+                    num_frames=_video_request_int(label, "num_frames", request.num_frames),
+                    steps=_video_request_int(label, "steps", request.steps),
+                    video_shift=_video_request_number(label, "flow_shift", request.flow_shift),
+                    audio_shift=_video_request_number(label, "audio_shift", request.audio_shift),
+                    seed=_video_request_int(label, "seed", request.seed),
+                    generate_audio=generate_audio,
+                    progress=relay,
+                    cancelled=relay.stop_requested,
+                ),
+                memory_mode=memory_mode,
+                task=task,
+                modes=MiniMaxH3TorchPipeline.MEMORY_MODES,
+            )
+            audio = output.audio if generate_audio else None
+            return self._own_video_asset(
+                pipe,
+                relay,
+                output,
+                lora_adapters=lora_adapters,
+                named={
+                    "base_model": output.metadata.get("schedule"),
+                    "dtype": str(pipe.dtype),
+                },
+                audio=audio,
+                sample_rate=output.sample_rate if audio is not None else None,
+            )
+
+    # Wan 2.2.
+
+    def _wan_root(self, kind: WanKind) -> Path:
+        return self._own_video_root(
+            label=f"Wan 2.2 ({kind.key})",
+            catalog=self._own_video_catalog_repositories(kind.repo_id),
+            missing_parts=_wan_missing_parts,
+        )
+
+    def _load_wan_pipeline(self, *, memory_mode: str, lora_adapters: Sequence[Any]) -> Any:
+        """The Wan 2.2 pipeline for these settings: the loaded one when it was built with the
+        same folder, devices, dtype, memory mode and adapter files, else a new one."""
+        kind = self._wan_kind()
+        self._refuse_own_video_variant()
+        WanTorchPipeline.require_runtime()
+        torch = _lazy_import_torch()
+        dtype = self._own_video_dtype(torch)
+        devices = self._own_video_devices(torch, kind.key)
+        root = self._wan_root(kind)
+        adapters = [
+            WanAdapter(path=path, scale=scale, expert=spec.target_role or None)
+            for spec, path, scale in self._own_video_adapter_files(lora_adapters)
+        ]
+        key = (
+            "wan",
+            str(root),
+            tuple(devices) if devices is not None else None,
+            str(dtype),
+            memory_mode,
+            tuple((adapter.path, adapter.scale, adapter.expert) for adapter in adapters),
+        )
+        return self._hold_own_video_pipeline(
+            key,
+            lambda: WanTorchPipeline(
+                root,
+                devices=devices,
+                adapters=adapters,
+                memory_mode=memory_mode,
+                dtype=dtype,
+                log=logger.info,
+            ),
+        )
+
+    def _wan_request_values(self, request: Any, *, task: str, kind: WanKind) -> dict[str, Any]:
+        """A Wan 2.2 request checked before anything loads, and the values it runs with.
+
+        What the request leaves unset takes the defaults the MLX-Gen backend gives the same model
+        (`WAN_VIDEO_DEFAULT_CANVASES`: canvas, frames, frame rate and steps; the model's guidance,
+        and for the A14B models the low-noise expert's; a flow shift of 3 on TI2V-5B at 832x480
+        or below), so a host gets the same clip settings from both engines. What the model does
+        not take is refused by name with CapabilityNotSupportedError: a soundtrack option, a
+        load-time `quantize`, an `extra` key the route does not read, an adapter without the
+        expert it trains on a two-expert model, `guidance_2` on TI2V-5B, a TI2V-5B canvas below
+        832x480. A value of the wrong type is a ValueError. The pipeline itself refuses a canvas
+        off its grid, a frame count that is not 4n+1 and a step count or frame rate below 1."""
+        from .mflux import (
+            WAN_TI2V_480P_FLOW_SHIFT,
+            WAN_TI2V_PRACTICAL_MIN_HEIGHT,
+            WAN_TI2V_PRACTICAL_MIN_WIDTH,
+            WAN_VIDEO_DEFAULT_CANVASES,
+        )
+
+        model = f"{self._cfg.model_id} ({kind.key})"
+        label = "Wan"
+        self._refuse_video_task_the_model_lacks(task)
+        extra = request.extra if isinstance(request.extra, dict) else {}
+        for name in ("soundscape", "music", "audio_shift"):
+            value = getattr(request, name, None)
+            if option_is_set(value if value is not None else extra.get(name)):
+                raise CapabilityNotSupportedError(
+                    f"{model} generates a silent clip and takes no {name}.",
+                    field=name,
+                    supported=(),
+                )
+        generate_audio = request.generate_audio
+        if generate_audio is None:
+            generate_audio = extra.get("generate_audio")
+        if generate_audio is not None and not isinstance(generate_audio, bool):
+            raise ValueError(f"Wan generate_audio must be true or false, got {generate_audio!r}.")
+        if generate_audio:
+            raise CapabilityNotSupportedError(
+                f"{model} generates a silent clip: generate_audio=True cannot be honoured.",
+                field="generate_audio",
+                supported=(False,),
+            )
+        if request.quantize is not None or extra.get("quantize") is not None:
+            raise CapabilityNotSupportedError(
+                f"{model} runs at the width its weights are stored at and takes no quantize: "
+                "name the 8-bit package to run 8-bit weights.",
+                field="quantize",
+                supported=(),
+            )
+        # Before `resolve_memory_request` runs, `extra` may still carry the options it reads.
+        read = _OWN_VIDEO_EXTRA_KEYS | _WAN_READ_OPTIONS | {"memory_mode", "flow_shift"}
+        _refuse_unread_extra_keys(extra, read, model=model, task=task)
+        roles = (
+            ("high_noise_transformer", "low_noise_transformer")
+            if kind.has_two_experts
+            else ("transformer",)
+        )
+        for adapter in resolve_request_lora_adapters(request.lora_adapters, extra=extra):
+            role = str(adapter.target_role or "").strip().lower()
+            if kind.has_two_experts and not role:
+                raise CapabilityNotSupportedError(
+                    f"{model} has a high-noise and a low-noise transformer: the adapter "
+                    f"{adapter.source} needs target_role='high_noise_transformer' or "
+                    "'low_noise_transformer'.",
+                    field="lora_adapters",
+                    supported=roles,
+                )
+            expert = EXPERT_ROLES.get(role) if role else "transformer"
+            if expert is None or (not kind.has_two_experts and role not in ("", "transformer")):
+                raise CapabilityNotSupportedError(
+                    f"{model} takes LoRA adapters on {' or '.join(roles)}, got "
+                    f"target_role={adapter.target_role!r}.",
+                    field="lora_adapters",
+                    supported=roles,
+                )
+        guidance_2 = _video_request_number(label, "guidance_2", request.guidance_2)
+        if guidance_2 is not None and not kind.has_two_experts:
+            raise CapabilityNotSupportedError(
+                f"{model} has one transformer and takes no guidance_2: it is the low-noise "
+                "expert's guidance on the A14B models.",
+                field="guidance_2",
+                supported=(),
+            )
+        prompt = request.prompt
+        if prompt is not None and not isinstance(prompt, str):
+            raise ValueError(f"Wan prompt must be a string, got {type(prompt).__name__}.")
+        if not str(prompt or "").strip():
+            raise ValueError(f"{model} needs a prompt, also with a first frame.")
+        negative = request.negative_prompt
+        if negative is not None and not isinstance(negative, str):
+            raise ValueError(
+                f"Wan negative_prompt must be a string, got {type(negative).__name__}."
+            )
+
+        defaults = WAN_VIDEO_DEFAULT_CANVASES[kind.key]
+        adapter_defaults = recommended_lora_request_overrides(
+            request.lora_adapters, extra=extra, task=task, model=kind.key
+        )
+
+        def number(name: str, default: Any, *, whole: bool = True) -> Any:
+            convert = _video_request_int if whole else _video_request_number
+            value = convert(label, name, getattr(request, name))
+            return default if value is None else value
+
+        width, height = number("width", defaults.width), number("height", defaults.height)
+        if kind.key == "wan2.2-ti2v-5b" and width > 0 and height > 0:
+            longer, shorter = max(width, height), min(width, height)
+            if longer < WAN_TI2V_PRACTICAL_MIN_WIDTH or shorter < WAN_TI2V_PRACTICAL_MIN_HEIGHT:
+                raise CapabilityNotSupportedError(
+                    f"{model} is not run below {WAN_TI2V_PRACTICAL_MIN_WIDTH}x"
+                    f"{WAN_TI2V_PRACTICAL_MIN_HEIGHT} (or {WAN_TI2V_PRACTICAL_MIN_HEIGHT}x"
+                    f"{WAN_TI2V_PRACTICAL_MIN_WIDTH}) through AbstractVision, got {width}x{height}. "
+                    "Use an A14B model for smaller canvases.",
+                    field="width",
+                )
+        flow_shift = _video_request_number(
+            label,
+            "flow_shift",
+            request.flow_shift if request.flow_shift is not None else extra.get("flow_shift"),
+        )
+        if flow_shift is None:
+            small = max(width, height) <= 832 and min(width, height) <= 480
+            flow_shift = (
+                WAN_TI2V_480P_FLOW_SHIFT
+                if kind.key == "wan2.2-ti2v-5b" and small
+                else kind.flow_shift
+            )
+        return {
+            "width": width,
+            "height": height,
+            "fps": number("fps", defaults.fps),
+            "num_frames": number("num_frames", defaults.frames),
+            "steps": number("steps", int(adapter_defaults.get("steps") or defaults.steps)),
+            "guidance_scale": float(number("guidance_scale", kind.guidance_scale, whole=False)),
+            "guidance_2": guidance_2 if guidance_2 is not None else kind.guidance_scale_2,
+            "flow_shift": float(flow_shift),
+            "seed": _video_request_int(label, "seed", request.seed),
+        }
+
+    def _normalize_wan_request(self, request: Any, *, task: str) -> Any:
+        """The request with the values it runs with, as the MLX-Gen backend returns a Wan request."""
+        values = self._wan_request_values(request, task=task, kind=self._wan_kind())
+        values.pop("seed")
+        return replace(request, **values)
+
+    def _generate_wan(
+        self,
+        request: VideoGenerationRequest | ImageToVideoRequest,
+        *,
+        task: str,
+        progress_callback: Callable[[int, int | None], None] | None = None,
+    ) -> GeneratedAsset:
+        """One silent Wan 2.2 clip as an MP4.
+
+        A first frame is letterboxed onto the canvas, as the MLX-Gen backend prepares it. A
+        request without a negative prompt runs with an empty one, as on the MLX-Gen backend
+        (the pipeline's own default, the Wan repository's negative prompt, is not applied).
+        """
+        with self._backend_lock:
+            kind = self._wan_kind()
+            request, memory_mode = self.resolve_memory_request(request, task=task)
+            values = self._wan_request_values(request, task=task, kind=kind)
+            extra = dict(request.extra or {})
+            lora_adapters = resolve_request_lora_adapters(request.lora_adapters, extra=extra)
+            keyframe = conditioning = None
+            if task == "image_to_video":
+                keyframe, conditioning = _wan_conditioning_image(
+                    request.image, width=values["width"], height=values["height"]
+                )
+            pipe = self._load_wan_pipeline(memory_mode=memory_mode, lora_adapters=lora_adapters)
+            relay = _OwnVideoProgress(
+                extra,
+                task=task,
+                step_callback=progress_callback,
+                cancel_event=request.cancel_event,
+            )
+            output = self._run_own_video(
+                relay,
+                lambda: pipe.generate(
+                    str(request.prompt),
+                    negative_prompt=str(request.negative_prompt or ""),
+                    image=keyframe,
+                    width=values["width"],
+                    height=values["height"],
+                    num_frames=values["num_frames"],
+                    steps=values["steps"],
+                    guidance_scale=values["guidance_scale"],
+                    guidance_scale_2=values["guidance_2"],
+                    flow_shift=values["flow_shift"],
+                    fps=values["fps"],
+                    seed=values["seed"],
+                    progress=relay,
+                    cancelled=relay.stop_requested,
+                ),
+                memory_mode=memory_mode,
+                task=task,
+                modes=WanTorchPipeline.MEMORY_MODES,
+            )
+            engine = output.metadata
+            widths = set((engine.get("weights_bits") or {}).values())
+            named: dict[str, Any] = {
+                "task": task,
+                # The pipeline's `model` is the model's key, which the MLX-Gen backend reports as
+                # `base_model`; `model` is the folder or repository that ran.
+                "base_model": engine.get("model"),
+                "quantization_bits": widths.pop() if len(widths) == 1 else None,
+            }
+            if engine.get("guidance_scale_2") is not None:
+                named["guidance_2"] = engine["guidance_scale_2"]
+            if conditioning is not None:
+                named["conditioning_image"] = conditioning
+            return self._own_video_asset(
+                pipe, relay, output, lora_adapters=lora_adapters, named=named
+            )
 
     def _set_pipeline(self, kind: str, pipe: Any) -> Any:
         current = self._pipelines.get(kind)
@@ -3491,6 +4806,157 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             )
         return out2
 
+    def _seedvr2_source(self) -> Optional[str]:
+        """The SeedVR2 package the configured model names (a folder, or a cached repository), or
+        None for any other model. A SeedVR2 repository that is not cached yet answers by its name
+        (`AbstractFramework/seedvr2-3b-8bit`)."""
+        raw = str(self._cfg.model_id or "").strip()
+        if "seedvr2" not in raw.lower() and not Path(raw).expanduser().is_dir():
+            return None
+        from .image_packages import package_family
+
+        snapshot = self._resolve_snapshot_dir() or self._resolve_any_snapshot_dir()
+        if snapshot is not None:
+            return str(snapshot) if package_family(snapshot) == "seedvr2" else None
+        lowered = raw.lower()
+        return raw if lowered.startswith("abstractframework/seedvr2-") else None
+
+    def upscale_image(self, request: Any) -> GeneratedAsset:
+        """SeedVR2 restoration of one image, from its MLX-Gen package (`seedvr2_torch`)."""
+        source = self._seedvr2_source()
+        if source is None:
+            return super().upscale_image(request)
+        if request.quantize is not None:
+            raise CapabilityNotSupportedError(
+                f"{self._cfg.model_id} runs at the width it is stored at; quantize is refused.",
+                field="quantize",
+                supported=(),
+            )
+        if request.scale is not None and request.resolution is not None:
+            raise ValueError("Pass resolution or scale, not both.")
+        resolution = request.resolution
+        if resolution is None and request.scale is not None:
+            resolution = f"{str(request.scale).rstrip('xX')}x"
+        with self._backend_lock:
+            from .seedvr2_torch import SeedVR2TorchPipeline
+
+            pipe = self._pipelines.get("upscale")
+            if pipe is None:
+                if Path(source).expanduser().is_dir():
+                    folder = source
+                elif self._may_download(source):
+                    folder = source
+                else:
+                    raise self._not_cached_error(source)
+                torch = _lazy_import_torch()
+                device = self._effective_device(torch)
+                _require_device_available(torch, device)
+                dtype = _torch_dtype_from_str(torch, self._cfg.torch_dtype)
+                pipe = SeedVR2TorchPipeline.from_pretrained(
+                    folder,
+                    torch_dtype=dtype,
+                    local_files_only=not self._may_download(source),
+                    cache_dir=self._cfg.cache_dir,
+                )
+                # The vendor's text embedding is fetched only when downloads are allowed.
+                pipe.allow_download = bool(self._cfg.allow_download)
+                pipe.to(device)
+                self._set_pipeline("upscale", pipe)
+            image = self._pil_from_bytes(request.image)
+            restored = pipe.upscale_image(
+                image,
+                resolution=resolution,
+                softness=0.0 if request.softness is None else float(request.softness),
+                seed=request.seed,
+            )
+            timings = {
+                key: value for key, value in pipe.timings.items() if isinstance(value, (int, float, str))
+            }
+            return GeneratedAsset(
+                media_type="image",
+                data=self._png_bytes(restored),
+                mime_type="image/png",
+                metadata={
+                    "source": "diffusers",
+                    "model_id": self._cfg.model_id,
+                    "task": "image_upscale",
+                    "width": restored.width,
+                    "height": restored.height,
+                    "timings": timings,
+                },
+            )
+
+    def generate_images(self, requests: Sequence[ImageGenerationRequest]) -> List[GeneratedAsset]:
+        """Several text-to-image requests (a batch: one prompt, several seeds). A pipeline on an
+        MLX-Gen image package runs them two at a time when a second card holds a copy of its
+        denoiser (`PackagedImagePipeline.generate_many`); any other runs them one by one."""
+        requests = list(requests)
+        pipeline_class = self._own_pipeline_class()
+        if (
+            len(requests) < 2
+            or pipeline_class is None
+            or not hasattr(pipeline_class, "generate_many")
+            or any(r.cancel_event is not None for r in requests)
+        ):
+            return [self.generate_image(request) for request in requests]
+        self._refuse_image_task_on_own_video_model()
+        with self._backend_lock:
+            prepared = []
+            for request in requests:
+                request, memory_mode = self.resolve_memory_request(request, task="text_to_image")
+                prepared.append((self.normalize_image_generation_request(request), memory_mode))
+            own_lora_files = self._own_pipeline_lora_files(prepared[0][0])
+            pipe = self._get_or_load_pipeline("t2i", memory_mode=prepared[0][1])
+            lora_sig = None
+            if own_lora_files is not None:
+                lora_sig, _ = self._apply_own_pipeline_loras(pipe, own_lora_files)
+            calls = []
+            for request, _ in prepared:
+                call: Dict[str, Any] = {"prompt": request.prompt}
+                if request.negative_prompt is not None:
+                    call["negative_prompt"] = request.negative_prompt
+                if request.width is not None:
+                    call["width"] = int(request.width)
+                if request.height is not None:
+                    call["height"] = int(request.height)
+                if request.steps is not None:
+                    call["num_inference_steps"] = int(request.steps)
+                if request.guidance_scale is not None:
+                    call["guidance_scale"] = float(request.guidance_scale)
+                generator = self._seed_generator(request.seed)
+                if generator is not None:
+                    call["generator"] = generator
+                calls.append(call)
+            try:
+                outputs = pipe.generate_many(calls)
+            except Exception as e:
+                torch = sys.modules.get("torch")
+                if torch is not None and isinstance(e, torch.cuda.OutOfMemoryError):
+                    raise self._gpu_out_of_memory_error(pipe, calls[0], e) from e
+                raise
+            self._mark_pipeline_warm("t2i", pipe)
+            assets = []
+            for (request, memory_mode), output in zip(prepared, outputs):
+                meta: Dict[str, Any] = {
+                    "source": "diffusers",
+                    "model_id": self._cfg.model_id,
+                    "dtype": str(getattr(pipe, "dtype", "")),
+                    "device": str(_pipe_compute_device(pipe)),
+                    "memory_mode": memory_mode,
+                    "parallel_denoisers": len(getattr(pipe, "denoisers", []) or [1]),
+                }
+                if lora_sig:
+                    meta["lora_signature"] = lora_sig
+                assets.append(
+                    GeneratedAsset(
+                        media_type="image",
+                        data=self._png_bytes(output.images[0]),
+                        mime_type="image/png",
+                        metadata=meta,
+                    )
+                )
+            return assets
+
     def generate_image(self, request: ImageGenerationRequest) -> GeneratedAsset:
         return self.generate_image_with_progress(request, progress_callback=None)
 
@@ -3499,6 +4965,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         request: ImageGenerationRequest,
         progress_callback: Optional[Callable[[int, Optional[int]], None]] = None,
     ) -> GeneratedAsset:
+        self._refuse_image_task_on_own_video_model()
         if not self._supports_backend_task("text_to_image"):
             raise CapabilityNotSupportedError(
                 "This model is temporarily disabled for local Diffusers text_to_image generation."
@@ -3651,6 +5118,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         request: ImageEditRequest,
         progress_callback: Optional[Callable[[int, Optional[int]], None]] = None,
     ) -> GeneratedAsset:
+        self._refuse_image_task_on_own_video_model()
         if not self._supports_backend_task("image_to_image"):
             raise CapabilityNotSupportedError(
                 "This model is temporarily disabled for local Diffusers image_to_image generation."
@@ -3703,6 +5171,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                     [img] if request.mask is None and self._needs_list_wrapped_i2i_image(pipe) else img
                 )
             kwargs: Dict[str, Any] = {"prompt": request.prompt, "image": image_input}
+            if own_pipeline and "image_strength" in getattr(pipe, "edit_request_options", ()):
+                # A pipeline on an MLX-Gen image package applies it or refuses it by name; the
+                # command line's `--strength` arrives as `extra["strength"]`.
+                strength = getattr(request, "image_strength", None)
+                if strength is None and isinstance(request.extra, dict):
+                    strength = request.extra.get("image_strength", request.extra.get("strength"))
+                if strength is not None:
+                    kwargs["image_strength"] = float(strength)
             # Some modern edit pipelines (notably Qwen Image Edit) default to ~1MP output when
             # `width`/`height` are omitted, which can blow up memory unexpectedly. When the pipeline
             # supports explicit `width`/`height` and the caller didn't supply them, default to the
@@ -3839,6 +5315,10 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         request: VideoGenerationRequest,
         progress_callback: Optional[Callable[[int, Optional[int]], None]] = None,
     ) -> GeneratedAsset:
+        if self._own_video_tasks():
+            return self._generate_own_video(
+                request, task="text_to_video", progress_callback=progress_callback
+            )
         if not self._supports_backend_task("text_to_video"):
             raise CapabilityNotSupportedError(
                 "Local Diffusers text_to_video is experimental and temporarily disabled for this model."
@@ -3892,8 +5372,9 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 out = out2
 
             frames = self._video_frames(out)
-            fps = int(request.fps) if request.fps is not None else 8
-            mp4 = _frames_to_mp4_bytes(frames, fps=fps)
+            fps = max(1, int(request.fps)) if request.fps is not None else 8
+            # ffmpeg on PATH, else the one `imageio-ffmpeg` carries, else PyAV.
+            mp4, export = video_export.encode_mp4(frames, fps)
             current_pipe = self._pipelines.get("t2v", pipe)
             self._mark_pipeline_warm("t2v", current_pipe)
             meta: Dict[str, Any] = {
@@ -3901,6 +5382,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 "model_id": self._cfg.model_id,
                 "fps": fps,
                 "frame_count": len(frames),
+                "encoder": export.get("encoder"),
+                "video_codec": export.get("video_codec"),
             }
             try:
                 width, height = frames[0].size
@@ -3931,6 +5414,18 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             )
 
     def image_to_video(self, request: ImageToVideoRequest) -> GeneratedAsset:
+        return self.image_to_video_with_progress(request, progress_callback=None)
+
+    def image_to_video_with_progress(
+        self,
+        request: ImageToVideoRequest,
+        progress_callback: Callable[[int, int | None], None] | None = None,
+    ) -> GeneratedAsset:
+        if self._own_video_tasks():
+            return self._generate_own_video(
+                request, task="image_to_video", progress_callback=progress_callback
+            )
         raise CapabilityNotSupportedError(
-            "HuggingFaceDiffusersVisionBackend does not implement local image_to_video yet."
+            "HuggingFaceDiffusersVisionBackend implements local image_to_video for MiniMax-H3 and "
+            "Wan 2.2 only."
         )

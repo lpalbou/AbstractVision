@@ -70,7 +70,12 @@ class TestNoPrivateNamesAcrossModules(unittest.TestCase):
 
         preset = catalog_download_preset("AbstractFramework/minimax-h3-8bit", target="mlx", engine="mlx-gen")
         self.assertEqual(preset.quantization_bits, 8)
-        self.assertIsNone(catalog_download_preset("AbstractFramework/minimax-h3-8bit", target="diffusers", engine="diffusers"))
+        # The same package is a row of the Diffusers engine too; a FLUX.3 package is an MLX-Gen row only.
+        torch_row = catalog_download_preset("AbstractFramework/minimax-h3-8bit", target="diffusers", engine="diffusers")
+        self.assertEqual((torch_row.quantization_bits, torch_row.engine), (8, "diffusers"))
+        self.assertIsNone(
+            catalog_download_preset("AbstractFramework/flux-3-image-klein-8bit", target="diffusers", engine="diffusers")
+        )
         self.assertTrue(catalog_names_model("MiniMaxAI/MiniMax-H3"))
         self.assertFalse(catalog_names_model("someone/not-a-model"))
 

@@ -47,10 +47,15 @@ class LocalDefaultTests(unittest.TestCase):
 
     def test_default_provider_follows_the_local_profile(self):
         self.assertEqual(cli.default_local_provider("apple-silicon"), "mlx-gen")
-        self.assertEqual(cli.default_local_provider("cuda"), "sdcpp")
+        # 0.3.41: the Diffusers backend with the 8-bit package on an NVIDIA card (0.3.36: sdcpp with the GGUF).
+        self.assertEqual(cli.default_local_provider("cuda"), "diffusers")
         self.assertEqual(cli.default_local_provider("cpu"), "diffusers")
         self.assertEqual(cli.default_local_model_id("mlx-gen"), "AbstractFramework/flux.2-klein-4b-8bit")
         self.assertEqual(cli.default_local_model_id("sdcpp"), "black-forest-labs/FLUX.2-klein-4B")
+        self.assertEqual(
+            cli.default_local_model_id("diffusers", "cuda"), "AbstractFramework/flux.2-klein-4b-8bit"
+        )
+        self.assertEqual(cli.default_local_model_id("diffusers", "cpu"), "black-forest-labs/FLUX.2-klein-4B")
 
     def test_apple_silicon_defaults_to_mlx_gen_klein_4b_8bit(self):
         with patch.dict(os.environ, _CLEAR_ENV), patch.object(cli, "local_model_profile", return_value="apple-silicon"):
@@ -58,11 +63,17 @@ class LocalDefaultTests(unittest.TestCase):
         self.assertIsInstance(vm.backend, cli.MFluxVisionBackend)
         self.assertEqual(vm.backend._cfg.model, "AbstractFramework/flux.2-klein-4b-8bit")
 
-    def test_nvidia_defaults_to_sdcpp_klein_4b(self):
-        fake = cli.resolve_sdcpp_model_selection.__class__  # noqa: F841 - keep the real function importable
+    def test_nvidia_defaults_to_the_diffusers_klein_4b_package(self):
+        with patch.dict(os.environ, _CLEAR_ENV), patch.object(cli, "local_model_profile", return_value="cuda"), \
+                patch.object(cli, "_resolve_cached_diffusers_model_id", side_effect=lambda m: m):
+            vm = cli._build_manager_from_args(_args())
+        self.assertIsInstance(vm.backend, cli.HuggingFaceDiffusersVisionBackend)
+        self.assertEqual(vm.backend._cfg.model_id, "AbstractFramework/flux.2-klein-4b-8bit")
+
+    def test_nvidia_still_runs_the_gguf_with_the_sdcpp_provider(self):
         with patch.dict(os.environ, _CLEAR_ENV), patch.object(cli, "local_model_profile", return_value="cuda"), \
                 patch.object(cli, "resolve_sdcpp_model_selection", side_effect=ValueError("not cached here")):
-            vm = cli._build_manager_from_args(_args())
+            vm = cli._build_manager_from_args(_args(provider="sdcpp", model="black-forest-labs/FLUX.2-klein-4B"))
         self.assertIsInstance(vm.backend, cli.StableDiffusionCppVisionBackend)
         self.assertEqual(vm.backend._cfg.model, "black-forest-labs/FLUX.2-klein-4B")
 

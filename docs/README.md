@@ -12,6 +12,8 @@ This folder contains the user-facing documentation for `abstractvision`.
 
 - [FAQ](faq.md)
 - [Platform check (measured speed on Linux processor, Linux NVIDIA, Apple silicon)](benchmark.md)
+- [Video on NVIDIA cards](video-on-nvidia.md) (MiniMax-H3 and Wan 2.2 on CUDA: how the models fit on 16 GB cards, how two cards work on one clip, memory modes, measured speed on one card, two cards and Apple silicon)
+- [Image models on NVIDIA cards](images-on-nvidia.md) (FLUX.2 [klein], Z-Image Turbo, ERNIE-Image Turbo and SeedVR2 from the AbstractFramework 8-bit packages on CUDA: commands and measured speed on one card and two)
 - [Troubleshooting](troubleshooting.md)
 - [API reference](api.md)
 - [Architecture decisions](adr/README.md)
@@ -44,7 +46,8 @@ Built-in backends implement:
 - **Images**: Diffusers, stable-diffusion.cpp, MLX-Gen, OpenAI-compatible HTTP ([`../src/abstractvision/backends/`](../src/abstractvision/backends/))
 - **Current local policy**: FLUX.3 Image Klein runs through MLX-Gen on Apple Silicon (the distilled model from the `AbstractFramework/flux-3-image-klein-8bit`, `-4bit` and `-bf16` packages, or either model from its official repository) and through a PyTorch pipeline of AbstractVision's own in the Diffusers backend elsewhere, with plain LoRA adapters on both. MLX-Gen supports curated q4/q8 image presets, Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked edits, a structured control image on `AbstractFramework/qwen-image-8bit` only, official FIBO image snapshots, SeedVR2 image upscaling and video restoration, shared LoRA adapters, and Wan 2.2 TI2V/A14B video (with `video_to_video` on T2V-A14B and Wan 2.1 VACE 1.3B). MLX-Gen is validated on Apple Silicon; the explicit `mlx-gen` extra also installs on Linux, where it is not validated yet (see [backlog 030](backlog/planned/030_gpu_parity_with_mlx_gen.md)), and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Local Diffusers `text_to_video` is experimental and temporarily disabled from normal local surfaces.
 - **Video**:
-  - MLX-Gen for Wan 2.2 local `text_to_video` and first-frame `image_to_video`
+  - Wan 2.2 local `text_to_video` and first-frame `image_to_video` through MLX-Gen on Apple Silicon and, on NVIDIA cards, through a PyTorch pipeline of AbstractVision's own in the Diffusers backend ([backends](reference/backends.md#wan-22-a-pipeline-of-abstractvisions-own))
+  - MiniMax-H3 (video with a synchronized stereo soundtrack) through MLX-Gen on Apple Silicon and, on NVIDIA cards, through a PyTorch pipeline of AbstractVision's own in the Diffusers backend ([backends](reference/backends.md#minimax-h3-a-pipeline-of-abstractvisions-own))
   - OpenAI-compatible HTTP for optional `text_to_video` / `image_to_video` when endpoints are configured ([`openai_compatible.py`](../src/abstractvision/backends/openai_compatible.py))
 
 If you’re looking for “what can model X do?” or “which adapter defaults/compatibilities are packaged?”, the packaged registries are the source of truth:

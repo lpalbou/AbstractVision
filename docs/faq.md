@@ -74,7 +74,7 @@ Yes. `abstractvision t2i` / `abstractvision i2i` / `abstractvision t2v` run on t
 For interactive local generation, use `abstractvision cli` (legacy alias: `abstractvision repl`) with `/backend diffusers ...`, `/backend mlx-gen ...`, or `/backend sdcpp ...`.
 
 Current local video note:
-- local Diffusers `t2v` is currently experimental and disabled from the normal bundled local surfaces;
+- local Diffusers `t2v` on vendor pipelines is currently experimental and disabled from the normal bundled local surfaces; on NVIDIA cards the Diffusers backend runs Wan 2.2 and MiniMax-H3 `t2v` / `i2v` on pipelines of AbstractVision's own (`--provider diffusers`);
 - local MLX-Gen `t2v` / `i2v` is available through task-specific Wan A14B packages such as `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` and `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit`;
 - MLX-Gen denoise-step video progress is shown by default in the shell and interactive CLI and is available to Python/Core callers through `on_progress(event)`;
 - remote `text_to_video` / `image_to_video` still depend on the OpenAI-compatible backend being configured with video endpoints.
