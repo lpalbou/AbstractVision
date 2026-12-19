@@ -31,9 +31,9 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 
 ### Current inventory
 
-- Planned: 7 items
+- Planned: 6 items
 - Proposed: 27 items
-- Completed: 30 items
+- Completed: 31 items
 - Deprecated: 2 items
 
 ### Current planned items
@@ -44,7 +44,6 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 - `docs/backlog/planned/029_loaded_model_records_follow_backend_truth.md`
 - `docs/backlog/planned/030_gpu_parity_with_mlx_gen.md`
 - `docs/backlog/planned/0025_cloud_image_models_and_aliases_in_the_model_registry.md`
-- `docs/backlog/planned/063_finish_and_publish_the_0_3_41_release.md`
 
 ### Current proposed items
 
@@ -78,7 +77,7 @@ Treat `pyproject.toml` and the latest planned/completed packaging task as the so
 
 ### Latest completed item
 
-- `docs/backlog/completed/059_abstractframework_packages_as_the_default_on_nvidia.md`
+- `docs/backlog/completed/063_finish_and_publish_the_0_3_41_release.md`
 
 ---
 

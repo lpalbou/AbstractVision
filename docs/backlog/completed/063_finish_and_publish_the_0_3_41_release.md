@@ -1,7 +1,8 @@
 ## Task 063: Finish and publish the 0.3.41 release
 
 **Date**: 2026-12-17  
-**Status**: Planned  
+**Status**: Completed  
+**Completed**: 2026-12-19  
 **Priority**: P0  
 
 ---
@@ -180,8 +181,24 @@ What was done on 2026-12-17:
 
 ---
 
-## Report (fill only when completed)
+## Report
 
 ### Summary
 
+AbstractVision 0.3.41 is published: pull request #7 (`release/0.3.41`, commit `f7b91c7`) merged into `main` as
+`5f0fdc8`, tag `v0.3.41` on that commit, release run 50474587303 green through every job (base tests on Python 3.9 to
+3.13, Diffusers backend tests, docs, build, publish to PyPI, verify, GitHub release, docs deployment). The wheel and
+the sdist are on PyPI and attached to https://github.com/lpalbou/AbstractVision/releases/tag/v0.3.41.
+
+The root `abstractframework` package still pins 0.3.40: a user of the one-line installer receives 0.3.41 with the
+next framework release, which is the operator's.
+
 ### Validation
+
+- Every check of the pull request passed (8 jobs); the guard `gh pr checks 7 | awk -F'\t' '{print $2}' | sort -u`
+  printed `pass` alone before the merge.
+- `pypi_visibility_gate.py abstractvision==0.3.41`: visible.
+- Before the push, on the final tree: the Linux jobs in containers (1482, 1482 and 484 tests, OK) and the Windows
+  full suite on two GeForce RTX 5070 Ti (1618 tests, failing exactly the 476 tests 0.3.40 fails there, none new);
+  see "Progress".
+- Nothing from the local test harness and no generated image or video is in the repository.
