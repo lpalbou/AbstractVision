@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../assets/styles/media_carousel.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -288,6 +288,60 @@
     
   
     MLX-Gen Local Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../video-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
   
 
     
@@ -674,10 +728,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -695,8 +749,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1190,7 +1244,7 @@ abstractvision<span class="w"> </span>cli
 <p>Yes. <code>abstractvision t2i</code> / <code>abstractvision i2i</code> / <code>abstractvision t2v</code> run on this machine's local engine by default (MLX-Gen on Apple silicon, stable-diffusion.cpp on an NVIDIA card, Diffusers on a processor-only host) with FLUX.2 [klein] 4B as the default model (the 8-bit MLX-Gen package, the Q8_0 GGUF on stable-diffusion.cpp, the 16-bit Diffusers pipeline run in float32 on a processor); give <code>--base-url</code> for the OpenAI-compatible HTTP backend or <code>--provider</code> for another local engine.</p>
 <p>For interactive local generation, use <code>abstractvision cli</code> (legacy alias: <code>abstractvision repl</code>) with <code>/backend diffusers ...</code>, <code>/backend mlx-gen ...</code>, or <code>/backend sdcpp ...</code>.</p>
 <p>Current local video note:
-- local Diffusers <code>t2v</code> is currently experimental and disabled from the normal bundled local surfaces;
+- local Diffusers <code>t2v</code> on vendor pipelines is currently experimental and disabled from the normal bundled local surfaces; on NVIDIA cards the Diffusers backend runs Wan 2.2 and MiniMax-H3 <code>t2v</code> / <code>i2v</code> on pipelines of AbstractVision's own (<code>--provider diffusers</code>);
 - local MLX-Gen <code>t2v</code> / <code>i2v</code> is available through task-specific Wan A14B packages such as <code>AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit</code> and <code>AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit</code>;
 - MLX-Gen denoise-step video progress is shown by default in the shell and interactive CLI and is available to Python/Core callers through <code>on_progress(event)</code>;
 - remote <code>text_to_video</code> / <code>image_to_video</code> still depend on the OpenAI-compatible backend being configured with video endpoints.</p>

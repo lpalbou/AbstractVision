@@ -19,7 +19,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
     
       <link rel="stylesheet" href="../assets/styles/media_carousel.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -303,6 +303,60 @@
   
   
     <li class="md-nav__item">
+      <a href="../video-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../api/" class="md-nav__link">
         
   
@@ -392,10 +446,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -413,8 +467,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -771,8 +825,9 @@ context); the GGUF path through <code>sd-cli</code> reloads the model on every c
 bfloat16 (Z-Image, OmniGen) give black images in float16 on a card without native bfloat16: run them
 in float32 there, or use their GGUF variant. The processor path works with the same API and is for
 small models or patience. Gated repositories (FLUX.1, FLUX.2 [klein] 9B and dev, Stable Diffusion
-3) need a Hugging Face token and were not part of this check; Wan 2.2 video is disabled on the
-Diffusers backend and refuses with a clear message.</p>
+3) need a Hugging Face token and were not part of this check. Video was not part of it either: for
+MiniMax-H3 and Wan 2.2 on NVIDIA cards, with measured clip times on one card, two cards and Apple
+silicon, see <a href="../video-on-nvidia/">Video on NVIDIA cards</a>.</p>
 <p>Methodology: clean virtual environments, models downloaded by the package, <code>nvidia-smi</code> sampled
 every 0.25 s during the GPU runs, output images checked for pixel variance. The per-model raw
 results of the NVIDIA run are kept with the release notes of 0.3.35.</p>

@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../../assets/styles/media_carousel.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -307,6 +307,60 @@
   
   
     <li class="md-nav__item">
+      <a href="../../video-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/" class="md-nav__link">
         
   
@@ -398,10 +452,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -419,8 +473,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -669,6 +723,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#example-the-same-packages-for-two-engines-minimax-h3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Example: the same packages for two engines (MiniMax-H3)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -833,6 +898,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#example-the-same-packages-for-two-engines-minimax-h3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Example: the same packages for two engines (MiniMax-H3)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -976,7 +1052,14 @@ curated model/adapter metadata independently.</p>
 <li>Each task spec includes:</li>
 <li><code>inputs</code>, <code>outputs</code> (lists of strings)</li>
 <li><code>params</code> (object where each param has <code>required: bool</code>, plus additive fields)</li>
-<li>optional <code>requires</code> for dependencies like <code>base_model_id</code></li>
+<li>optional <code>requires</code> for dependencies like <code>base_model_id</code>; <code>backend</code> and <code>min_runtime_version</code> name the
+    engine a task needs, and <code>alternatives</code> lists other engines that serve it, each with its own <code>backend</code> and
+    optional <code>min_runtime_version</code> (MiniMax-H3 and Wan 2.2: MLX-Gen, or the Diffusers backend)</li>
+<li>A download row may list <code>profiles</code> (for example <code>["cuda"]</code>): a model name then selects the row only on
+  those host profiles (<code>local_model_profile()</code>), and its repository id named exactly selects it on any host.
+  The AbstractFramework image packages that the Diffusers backend runs on NVIDIA cards are listed this way,
+  so <code>flux2-klein-4b</code>, <code>z-image-turbo</code> and <code>ernie-image-turbo</code> select the 8-bit packages on an NVIDIA host
+  and keep their selection elsewhere.</li>
 </ul>
 <p>Examples of additive <code>params</code> metadata used in this repo:
 - <code>default</code>: backend fills a missing value
@@ -1018,6 +1101,26 @@ it is a mixed-width package: 6-bit transformer, 4-bit text encoder). With no pro
 picks the engine, and on Apple silicon the recommended package. The Diffusers row fetches the <code>transformer/</code>, <code>vae/</code> and
 <code>text_encoder/</code> folders with <code>modular_model_index.json</code> and the licence and card files, not the single-file weights
 at the repository root, <code>variants/</code> or the prompt upsampler repository.</p>
+<h3 id="example-the-same-packages-for-two-engines-minimax-h3">Example: the same packages for two engines (MiniMax-H3)<a class="headerlink" href="#example-the-same-packages-for-two-engines-minimax-h3" title="Permanent link">&para;</a></h3>
+<p><code>MiniMaxAI/MiniMax-H3</code> lists four repositories twice: the three AbstractFramework packages
+(<code>AbstractFramework/minimax-h3-8bit</code>, <code>recommended: true</code>; <code>-bf16</code>; <code>-4bit</code>) and the official repository, once as
+<code>engine: "mlx-gen"</code>, <code>target: "mlx"</code> rows and once as <code>engine: "diffusers"</code>, <code>target: "diffusers"</code> rows with the
+same <code>bits</code>, <code>gated</code>, <code>explicit_download</code> and <code>source</code>. MLX-Gen runs them on Apple silicon; on NVIDIA cards the
+Diffusers backend runs them on a PyTorch pipeline of AbstractVision's own. One download of a repository serves
+both engines. With no provider named, the host's target order picks the rows: on a host without the <code>mlx</code> target
+the model id selects the recommended 8-bit package as a Diffusers row, <code>--bits</code> another, and
+<code>--allow-non-8bit</code> the source repository, as on Apple silicon. The Diffusers rows fetch the component folders
+(<code>transformer/</code>, <code>text_encoder/</code>, <code>vae/</code>, <code>audio_vae/</code>, <code>tokenizer/</code>, <code>processor/</code>, the two scheduler folders),
+the two index files and the licence files. The two tasks carry <code>requires</code> with <code>backend: "mlx-gen"</code> and an
+<code>alternatives</code> entry for <code>diffusers</code>, each with the runtime version it needs.</p>
+<p>The three Wan 2.2 entries follow the same pattern: each lists its <code>AbstractFramework/wan2.2-...-diffusers-8bit</code>
+and <code>-bf16</code> packages and its official <code>Wan-AI/Wan2.2-...-Diffusers</code> repository for both engines, and its
+<code>text_to_video</code> / <code>image_to_video</code> tasks carry the <code>diffusers</code> alternative (<code>video_to_video</code> does not: only
+MLX-Gen serves it). They differ from MiniMax-H3 in one point: the Diffusers rows mark the 8-bit package
+<code>recommended: true</code>, and the MLX-Gen rows recommend none. So on a host without the <code>mlx</code> target the key or the
+model id selects the 8-bit package and <code>--bits 16</code> the BF16 one, while on Apple silicon the same names are
+refused with the list of packages to name. The notes of the official A14B rows say that those repositories store both
+transformers in float32 and that the 8-bit package is the practical row on a 16 GB card. The Diffusers rows fetch <code>model_index.json</code>, the component folders (<code>transformer/</code>, <code>transformer_2/</code>, <code>text_encoder/</code>, <code>tokenizer/</code>, <code>vae/</code>, <code>scheduler/</code>) and the licence and README files, and the listing reports a component the index names and the cache lacks.</p>
 <p>Licence fields: <code>license: "flux-kommunity-license"</code> and <code>license_name: "FLUX Kommunity License v1.0"</code>. The <code>notes</code>
 summarise the terms the catalog relies on: gated on Hugging Face (accept the licence on the repository page while
 logged in); non-commercial use only, except that a user or organisation under US$5M of gross annual revenue

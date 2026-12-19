@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../assets/styles/media_carousel.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -307,6 +307,60 @@
   
   
     <li class="md-nav__item">
+      <a href="../video-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../api/" class="md-nav__link">
         
   
@@ -542,10 +596,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -563,8 +617,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -944,7 +998,7 @@ text→image, image→image (and optionally video when a backend supports it).</
 <li>MLX-Gen backend for curated Apple-first local MLX presets (<a href="../src/abstractvision/backends/mflux.py"><code>../src/abstractvision/backends/mflux.py</code></a>)</li>
 <li>Local MLX-Gen supports <code>text_to_image</code> for curated q4/q8 FLUX.2, Qwen Image, Z-Image, ERNIE Image Turbo, official FIBO snapshots, and FLUX.3 Image Klein from its AbstractFramework packages and official repositories; supports <code>image_to_image</code> for FLUX.2 klein/base, FLUX.3 Image Klein, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Qwen/FIBO masked edits through route-aware runtime checks (and refuses structured control images); and supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for <code>text_to_video</code> and first-frame <code>image_to_video</code>.</li>
 <li>The Diffusers backend runs vendor Diffusers pipelines, except for FLUX.3 Image Klein, which runs on a pipeline of AbstractVision's own (<a href="../src/abstractvision/backends/flux3_torch.py"><code>../src/abstractvision/backends/flux3_torch.py</code></a>) built on the Diffusers and Transformers network classes. FLUX.3 runs on two local engines from the same repository: MLX-Gen on Apple Silicon and this pipeline elsewhere.</li>
-<li>Local Diffusers <code>text_to_video</code> remains experimental and is temporarily disabled from the normal local surfaces.</li>
+<li>On NVIDIA cards the Diffusers backend runs MiniMax-H3 (video with a stereo soundtrack) and Wan 2.2 for <code>text_to_video</code> / <code>image_to_video</code> on pipelines of AbstractVision's own (<a href="../src/abstractvision/backends/minimax_h3_torch.py"><code>../src/abstractvision/backends/minimax_h3_torch.py</code></a>, <a href="../src/abstractvision/backends/wan_torch.py"><code>../src/abstractvision/backends/wan_torch.py</code></a>), from the packages MLX-Gen reads on Apple Silicon (<a href="../src/abstractvision/backends/packed_weights.py"><code>../src/abstractvision/backends/packed_weights.py</code></a> reads their packed weights). With two cards every MiniMax-H3 transformer block runs on both at once (<a href="../src/abstractvision/backends/minimax_h3_parallel.py"><code>../src/abstractvision/backends/minimax_h3_parallel.py</code></a>), and the two guidance evaluations of a Wan 2.2 step run on one card each; see <a href="../video-on-nvidia/">Video on NVIDIA cards</a>. <code>text_to_video</code> on vendor Diffusers pipelines remains experimental and is disabled from the normal local surfaces.</li>
 <li>OpenAI-compatible HTTP can also support <code>text_to_video</code> / <code>image_to_video</code> when <code>text_to_video_path</code> / <code>image_to_video_path</code> are configured (<a href="../src/abstractvision/backends/openai_compatible.py"><code>../src/abstractvision/backends/openai_compatible.py</code></a>).</li>
 <li>No built-in backend implements <code>multi_view_image</code> yet (they raise <code>CapabilityNotSupportedError</code> in <code>generate_angles(...)</code>).</li>
 </ul>
@@ -971,7 +1025,7 @@ product surface:</p>
   Cap --&gt; VM[VisionManager]
   VM --&gt; BE{Configured or per-call backend}
   BE --&gt; HTTP[OpenAI-compatible HTTP&lt;br/&gt;OpenAI or local /v1 server]
-  BE --&gt; HF[Local Diffusers&lt;br/&gt;vendor pipelines + FLUX.3 pipeline]
+  BE --&gt; HF[Local Diffusers&lt;br/&gt;vendor pipelines + FLUX.3, MiniMax-H3&lt;br/&gt;and Wan 2.2 pipelines]
   BE --&gt; MLX[Local MLX-Gen]
   BE --&gt; SDCPP[Local stable-diffusion.cpp]
 </code></pre></div>

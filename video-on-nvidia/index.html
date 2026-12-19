@@ -1,0 +1,1793 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Model-agnostic generative vision abstractions for image and video workflows.">
+      
+      
+      
+        <link rel="canonical" href="https://lpalbou.github.io/abstractvision/video-on-nvidia/">
+      
+      
+        <link rel="prev" href="../mlx-gen-local-examples/">
+      
+      
+        <link rel="next" href="../images-on-nvidia/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Video on NVIDIA Cards - AbstractVision</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/styles/media_carousel.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#video-on-nvidia-cards" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="AbstractVision" class="md-header__button md-logo" aria-label="AbstractVision" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            AbstractVision
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Video on NVIDIA Cards
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/lpalbou/abstractvision" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lpalbou/abstractvision
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="AbstractVision" class="md-nav__button md-logo" aria-label="AbstractVision" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    AbstractVision
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lpalbou/abstractvision" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lpalbou/abstractvision
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mlx-gen-local-examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX-Gen Local Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#quick-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quick start
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measured-minimax-h3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measured: MiniMax-H3
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Measured: MiniMax-H3">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#960x544-minimax-h3-turbo-544p" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        960x544 (minimax-h3-turbo-544p)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1344x768-minimax-h3-turbo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1344x768 (minimax-h3-turbo)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#clip-length" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Clip length
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-the-time-of-a-first-clip-goes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the time of a first clip goes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-figures-mean-for-a-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the figures mean for a setup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you need
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-minimax-h3-fits-on-a-16-gb-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How MiniMax-H3 fits on a 16 GB card
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How MiniMax-H3 fits on a 16 GB card">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#memory-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Memory modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-two-cards-work-on-one-clip" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How two cards work on one clip
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#storage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Storage
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wan-22" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wan 2.2
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Wan 2.2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#measured-wan-22" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measured: Wan 2.2
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing-a-minimax-h3-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing a MiniMax-H3 package
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backends
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/capabilities-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Capabilities Registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/abstractcore-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AbstractCore Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#quick-start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quick start
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measured-minimax-h3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measured: MiniMax-H3
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Measured: MiniMax-H3">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#960x544-minimax-h3-turbo-544p" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        960x544 (minimax-h3-turbo-544p)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1344x768-minimax-h3-turbo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1344x768 (minimax-h3-turbo)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#clip-length" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Clip length
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-the-time-of-a-first-clip-goes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the time of a first clip goes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-figures-mean-for-a-setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the figures mean for a setup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you need
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-minimax-h3-fits-on-a-16-gb-card" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How MiniMax-H3 fits on a 16 GB card
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How MiniMax-H3 fits on a 16 GB card">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#memory-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Memory modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-two-cards-work-on-one-clip" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How two cards work on one clip
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#storage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Storage
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#wan-22" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wan 2.2
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Wan 2.2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#measured-wan-22" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measured: Wan 2.2
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing-a-minimax-h3-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing a MiniMax-H3 package
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="video-on-nvidia-cards">Video on NVIDIA cards<a class="headerlink" href="#video-on-nvidia-cards" title="Permanent link">&para;</a></h1>
+<p>AbstractVision generates video on NVIDIA cards through the Diffusers backend (<code>--provider diffusers</code>),
+on two PyTorch pipelines of its own:</p>
+<ul>
+<li><strong>MiniMax-H3</strong>: a 24 fps clip with a synchronized 32 kHz stereo soundtrack, from text or from a first frame.</li>
+<li><strong>Wan 2.2</strong>: TI2V-5B (text and first frame), T2V-A14B (text) and I2V-A14B (first frame); silent clips.</li>
+</ul>
+<p>Both read the packages MLX-Gen reads on Apple silicon (<code>AbstractFramework/minimax-h3-8bit</code>,
+<code>AbstractFramework/wan2.2-...-diffusers-8bit</code> and their siblings), so one download serves both hosts.
+This page explains how a 59-billion-parameter model is held on 16 GB cards, how two cards work on
+one clip at the same time, and what was measured on one card, on two, and on Apple silicon. For the
+request fields, configuration names and refusals see
+<a href="../reference/backends/#minimax-h3-a-pipeline-of-abstractvisions-own">Backends</a>; for the first
+commands see <a href="../getting-started/">Getting started</a>.</p>
+<h2 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"abstractvision[gpu]"</span><span class="w">   </span><span class="c1"># with a CUDA build of PyTorch; the one-line installer picks it</span>
+
+<span class="c1"># MiniMax-H3: the 8-bit package (gated: accept the licence on its page, then `hf auth login`)</span>
+<span class="c1"># and the adapter of the 8-step 960x544 schedule.</span>
+abstractvision<span class="w"> </span>download<span class="w"> </span>AbstractFramework/minimax-h3-8bit<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--base-model<span class="w"> </span>minimax-h3-turbo-544p
+
+abstractvision<span class="w"> </span>t2v<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/minimax-h3-8bit<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--base-model<span class="w"> </span>minimax-h3-turbo-544p<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--soundscape<span class="w"> </span><span class="s2">"Soft crunch of paws in dry snow, a faint wind."</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--music<span class="w"> </span><span class="s2">"Sparse piano, slow tempo."</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"A red fox trots through fresh powder snow in a birch forest at dawn."</span>
+
+<span class="c1"># Wan 2.2 TI2V-5B, 8-bit package.</span>
+abstractvision<span class="w"> </span>download<span class="w"> </span>AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit<span class="w"> </span>--provider<span class="w"> </span>diffusers
+abstractvision<span class="w"> </span>t2v<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/wan2.2-ti2v-5b-diffusers-8bit<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"a red fox walking through a snowy forest, cinematic"</span>
+</code></pre></div>
+<p><code>--model</code> also takes a local folder. The default device (<code>auto</code>) uses every visible card;
+<code>--diffusers-device cuda:0</code> runs on one.</p>
+<h2 id="measured-minimax-h3">Measured: MiniMax-H3<a class="headerlink" href="#measured-minimax-h3" title="Permanent link">&para;</a></h2>
+<p>One clip of 124 frames (5.2 s at 24 fps) with its soundtrack, 8 steps, from the 8-bit package, in
+<code>default</code> memory mode, with the model loaded and the prompt already encoded. The NVIDIA host has
+two GeForce RTX 5070 Ti (16 GB each), an Intel Core i7-5960X, 64 GB of memory and Windows 10, with
+PyTorch 2.14 (CUDA 13.0) and the package on an NVMe drive. The Apple column gives the figures
+MLX-Gen publishes for the same package and schedules on an Apple M5 Max with 128 GB
+(<a href="https://github.com/lpalbou/mlx-gen/blob/main/docs/minimax-h3.md">MLX-Gen, MiniMax-H3</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Canvas (schedule)</th>
+<th style="text-align: right;">Apple M5 Max (MLX-Gen)</th>
+<th style="text-align: right;">One RTX 5070 Ti</th>
+<th style="text-align: right;">Two RTX 5070 Ti</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>960x544 (<code>minimax-h3-turbo-544p</code>), clip</td>
+<td style="text-align: right;">887 to 1096 s</td>
+<td style="text-align: right;">138 s</td>
+<td style="text-align: right;"><strong>79 s</strong></td>
+</tr>
+<tr>
+<td>960x544, one denoising step</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">15.1 s</td>
+<td style="text-align: right;"><strong>8.5 s</strong></td>
+</tr>
+<tr>
+<td>1344x768 (<code>minimax-h3-turbo</code>), clip</td>
+<td style="text-align: right;">2860 s</td>
+<td style="text-align: right;">342 s</td>
+<td style="text-align: right;"><strong>181 s</strong></td>
+</tr>
+<tr>
+<td>1344x768, one denoising step</td>
+<td style="text-align: right;">330 to 360 s</td>
+<td style="text-align: right;">38.6 s</td>
+<td style="text-align: right;"><strong>20.2 s</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Two cards give the clip one card gives: for the same weights, prompt and seed the frames and the
+soundtrack are identical, bit for bit.</p>
+<h3 id="960x544-minimax-h3-turbo-544p">960x544 (<code>minimax-h3-turbo-544p</code>)<a class="headerlink" href="#960x544-minimax-h3-turbo-544p" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">One RTX 5070 Ti</th>
+<th style="text-align: right;">Two RTX 5070 Ti</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Clip, model loaded, same prompt</td>
+<td style="text-align: right;">138 s</td>
+<td style="text-align: right;">79 s</td>
+</tr>
+<tr>
+<td>First clip of a process</td>
+<td style="text-align: right;">208 s</td>
+<td style="text-align: right;">138 to 158 s</td>
+</tr>
+<tr>
+<td>Denoising, 8 steps</td>
+<td style="text-align: right;">121 s</td>
+<td style="text-align: right;">68 s</td>
+</tr>
+<tr>
+<td>Video decode</td>
+<td style="text-align: right;">16.5 s</td>
+<td style="text-align: right;">10.2 s</td>
+</tr>
+<tr>
+<td>Blocks that stay on the cards</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">15 and 5</td>
+</tr>
+<tr>
+<td>Page-locked host memory</td>
+<td style="text-align: right;">20.5 GiB</td>
+<td style="text-align: right;">17 GiB</td>
+</tr>
+<tr>
+<td>Peak GPU memory</td>
+<td style="text-align: right;">11.6 GiB</td>
+<td style="text-align: right;">11.3 and 10.1 GiB</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1344x768-minimax-h3-turbo">1344x768 (<code>minimax-h3-turbo</code>)<a class="headerlink" href="#1344x768-minimax-h3-turbo" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">One RTX 5070 Ti</th>
+<th style="text-align: right;">Two RTX 5070 Ti</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Clip, model loaded, same prompt</td>
+<td style="text-align: right;">342 s</td>
+<td style="text-align: right;">181 s</td>
+</tr>
+<tr>
+<td>First clip of a process</td>
+<td style="text-align: right;">404 s</td>
+<td style="text-align: right;">244 s</td>
+</tr>
+<tr>
+<td>Denoising, 8 steps</td>
+<td style="text-align: right;">309 s</td>
+<td style="text-align: right;">162 s</td>
+</tr>
+<tr>
+<td>Video decode</td>
+<td style="text-align: right;">30.6 s</td>
+<td style="text-align: right;">17.2 s</td>
+</tr>
+<tr>
+<td>Blocks that stay on the cards</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">14 and 0</td>
+</tr>
+<tr>
+<td>Page-locked host memory</td>
+<td style="text-align: right;">23.5 GiB</td>
+<td style="text-align: right;">18 GiB</td>
+</tr>
+<tr>
+<td>Peak GPU memory</td>
+<td style="text-align: right;">11.1 GiB</td>
+<td style="text-align: right;">11.0 and 9.7 GiB</td>
+</tr>
+</tbody>
+</table>
+<h3 id="clip-length">Clip length<a class="headerlink" href="#clip-length" title="Permanent link">&para;</a></h3>
+<p>MiniMax-H3 generates 5 to 15 seconds (124 to 345 frames). The same host, two cards, 960x544, 8 steps, from a
+first frame (<code>image_to_video</code>), with the model loaded and the prompt already encoded; the times include
+writing the MP4:</p>
+<table>
+<thead>
+<tr>
+<th>Clip</th>
+<th style="text-align: right;">Frames</th>
+<th style="text-align: right;">Packed rows</th>
+<th style="text-align: right;">One denoising step</th>
+<th style="text-align: right;">Clip</th>
+<th style="text-align: right;">Video decode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5.2 s</td>
+<td style="text-align: right;">124</td>
+<td style="text-align: right;">20,356</td>
+<td style="text-align: right;">9.0 s</td>
+<td style="text-align: right;">87 s</td>
+<td style="text-align: right;">10.3 s</td>
+</tr>
+<tr>
+<td>10.1 s</td>
+<td style="text-align: right;">243</td>
+<td style="text-align: right;">38,602</td>
+<td style="text-align: right;">20.9 s</td>
+<td style="text-align: right;">193 s</td>
+<td style="text-align: right;">19.3 s</td>
+</tr>
+<tr>
+<td>14.4 s</td>
+<td style="text-align: right;">345</td>
+<td style="text-align: right;">54,248</td>
+<td style="text-align: right;">37.9 s</td>
+<td style="text-align: right;">338 s</td>
+<td style="text-align: right;">27.0 s</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>A step grows faster than the clip.</strong> Attention runs over every packed row, so a clip 2.8 times as long
+  takes 4.2 times as long per step.</li>
+<li><strong>The longest clip fits the same cards.</strong> At 14.4 s each card peaks at 9.3 to 9.9 GiB; 10 blocks stay on
+  the first card and the others visit from 20 GiB of page-locked host memory.</li>
+<li><strong>The blocks are placed for the longest clip a pipeline has run.</strong> A longer clip places them again, which
+  reads them from the drive once more (about 50 s from a SATA SSD). A shorter clip runs in the placement it
+  finds, at the same speed: 9.0 s per step at 5.2 s whether 19 blocks stay on the cards or 10. A process
+  that makes clips of several lengths saves the second placement by starting with its longest clip, or by
+  calling <code>MiniMaxH3TorchPipeline.load_transformer(rows)</code> with that clip's packed rows (the <code>packed_rows</code> of
+  a clip's metadata) before the first one.</li>
+</ul>
+<h3 id="where-the-time-of-a-first-clip-goes">Where the time of a first clip goes<a class="headerlink" href="#where-the-time-of-a-first-clip-goes" title="Permanent link">&para;</a></h3>
+<p>960x544, two cards, 138 s in all (with the conditioner in the system's file cache; 158 s when it
+is read from the drive):</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th style="text-align: right;">Seconds</th>
+<th>Paid</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Encode the prompt (read the conditioner through a card)</td>
+<td style="text-align: right;">13.4</td>
+<td>Per new prompt</td>
+</tr>
+<tr>
+<td>Load the transformer blocks</td>
+<td style="text-align: right;">22.9</td>
+<td>Once per process</td>
+</tr>
+<tr>
+<td>Compute the AdaLN tables</td>
+<td style="text-align: right;">14.1</td>
+<td>Once per schedule</td>
+</tr>
+<tr>
+<td>Denoise, 8 steps</td>
+<td style="text-align: right;">69.0</td>
+<td>Per clip</td>
+</tr>
+<tr>
+<td>Load the video decoder</td>
+<td style="text-align: right;">4.1</td>
+<td>Once per process</td>
+</tr>
+<tr>
+<td>Decode the video</td>
+<td style="text-align: right;">10.7</td>
+<td>Per clip</td>
+</tr>
+<tr>
+<td>Decode the soundtrack</td>
+<td style="text-align: right;">2.2</td>
+<td>Per clip</td>
+</tr>
+<tr>
+<td>Write the MP4</td>
+<td style="text-align: right;">1.5</td>
+<td>Per clip</td>
+</tr>
+</tbody>
+</table>
+<h3 id="what-the-figures-mean-for-a-setup">What the figures mean for a setup<a class="headerlink" href="#what-the-figures-mean-for-a-setup" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>One 16 GB card runs every schedule.</strong> It is 6 to 8 times as fast as the Apple figures above.</li>
+<li><strong>A second card of the same kind nearly halves a clip</strong>: 1.74 times as fast at 960x544 and
+  1.88 times at 1344x768, where attention over the longer sequence is a larger share of the work.
+  A denoising step alone is 1.8 and 1.9 times as fast.</li>
+<li><strong>Keep the process alive between clips.</strong> A loaded pipeline saves 55 to 75 s per clip; the same
+  prompt with another seed also skips the encode.</li>
+</ul>
+<p>The timings cover the 8-bit package and the two Turbo schedules on that Windows host, with clips of
+5.2 s at both canvases and of 10.1 s and 14.4 s at 960x544. The other widths, the 50-step base schedule,
+longer clips at 1344x768 and Linux hosts run the same code and were not timed.</p>
+<h2 id="what-you-need">What you need<a class="headerlink" href="#what-you-need" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>MiniMax-H3, 8-bit package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU</td>
+<td>One CUDA card with 16 GB. A second card of the same size nearly halves the time of a clip.</td>
+</tr>
+<tr>
+<td>Host memory</td>
+<td>Measured with 64 GB. Up to three eighths of the host memory are page-locked for the blocks that wait off the cards (17 to 23.5 GiB in the runs below).</td>
+</tr>
+<tr>
+<td>Disk</td>
+<td>69 GB for the package and 1.3 GB per Turbo adapter. An NVMe drive shortens the first clip of a process (see <a href="#storage">Storage</a>).</td>
+</tr>
+<tr>
+<td>Software</td>
+<td><code>torch</code> with CUDA, <code>diffusers&gt;=0.40.0</code>, <code>transformers</code>, <code>accelerate</code> (the <code>gpu</code> and <code>diffusers</code> extras install them, with an <code>ffmpeg</code> for the MP4).</td>
+</tr>
+</tbody>
+</table>
+<p>The 8-bit package is the recommended one. <code>AbstractFramework/minimax-h3-4bit</code> (a 4-bit conditioner
+and a 6-bit transformer) is smaller on disk and in host memory; <code>AbstractFramework/minimax-h3-bf16</code>
+and the released <code>MiniMaxAI/MiniMax-H3</code> snapshot hold the 16-bit weights and need about twice the
+disk and host memory of the 8-bit package.</p>
+<h2 id="how-minimax-h3-fits-on-a-16-gb-card">How MiniMax-H3 fits on a 16 GB card<a class="headerlink" href="#how-minimax-h3-fits-on-a-16-gb-card" title="Permanent link">&para;</a></h2>
+<p>The model is larger than the cards, so each part waits where it costs least and is on a card only
+while it is used.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Size, 8-bit / 16-bit</th>
+<th>Used</th>
+<th>Where it waits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Conditioner (the 50 Qwen3-VL layers the model reads)</td>
+<td>24 / 48 GiB</td>
+<td>Once per prompt</td>
+<td>In the weight files; one layer is on a card at a time</td>
+</tr>
+<tr>
+<td>AdaLN projections (one per block)</td>
+<td>13 / 24 GiB</td>
+<td>Once per schedule</td>
+<td>In the weight files; their output for the whole schedule is computed in one pass and kept</td>
+</tr>
+<tr>
+<td>Transformer blocks (50) with the Turbo adapter</td>
+<td>20 / 39 GiB</td>
+<td>At every step</td>
+<td>On the cards while there is room; the others in page-locked host memory, each copied to a card for its call</td>
+</tr>
+<tr>
+<td>Video decoder and audio autoencoder</td>
+<td>4.5 + 0.6 GiB</td>
+<td>At the decode</td>
+<td>On the last card, in room kept for them</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Nothing is read from disk during the steps.</strong> A block that does not stay on a card is one run
+  of bytes in page-locked host memory. It is copied into a spare buffer of the card on a stream of
+  its own while the card computes the block before it, so the copy is not in the block's way.</li>
+<li><strong>Packed weights stay packed.</strong> An 8-bit layer holds one byte per weight on the card; its weight
+  is rebuilt for the length of each call.</li>
+<li><strong>A new prompt reads the conditioner again</strong> (24 GiB at 8-bit, from the system's file cache when
+  it is still there, else from the drive); the same prompt is served from a small cache of encoded
+  prompts.</li>
+<li><strong>Page-locked memory is counted exactly.</strong> It is taken as a few large allocations that tensors
+  are views of, up to three eighths of the host memory, and given back when the pipeline unloads.</li>
+</ul>
+<h3 id="memory-modes">Memory modes<a class="headerlink" href="#memory-modes" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th><code>memory_mode</code></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>default</code></td>
+<td>Blocks stay on the cards within a budget that leaves room for a step and for the decoders; the others visit from page-locked memory. Everything stays loaded between clips.</td>
+</tr>
+<tr>
+<td><code>low</code></td>
+<td>The transformer is freed before the decode and the decoders after it. The next clip loads them again.</td>
+</tr>
+<tr>
+<td><code>lowest</code></td>
+<td>As <code>low</code>, and every block is read from the weight files for each call, on one card after the other.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="how-two-cards-work-on-one-clip">How two cards work on one clip<a class="headerlink" href="#how-two-cards-work-on-one-clip" title="Permanent link">&para;</a></h2>
+<p>A transformer evaluation is 50 blocks, one after another, over one packed sequence of text, audio
+and video rows. Placed on one card after the other, two cards take turns and a clip takes as long
+as on one. With two CUDA cards the pipeline therefore runs <strong>every block on both cards at once</strong>:
+each card keeps the whole sequence and owns half of its rows and half of the attention heads.</p>
+<div class="highlight"><pre><span></span><code>flowchart LR
+    subgraph c0["Card 0: first half of the rows, heads 0 to 27"]
+        a0["q/k/v for its heads&lt;br/&gt;(all rows)"] --&gt; b0["attention of its heads"]
+        b0 --&gt; d0["join the heads,&lt;br/&gt;output projection,&lt;br/&gt;feed-forward (own rows)"]
+    end
+    subgraph c1["Card 1: second half of the rows, heads 28 to 55"]
+        a1["q/k/v for its heads&lt;br/&gt;(all rows)"] --&gt; b1["attention of its heads"]
+        b1 --&gt; d1["join the heads,&lt;br/&gt;output projection,&lt;br/&gt;feed-forward (own rows)"]
+    end
+    b0 -- "attention rows of card 1" --&gt; d1
+    b1 -- "attention rows of card 0" --&gt; d0
+    d0 -- "new hidden rows" --&gt; a1
+    d1 -- "new hidden rows" --&gt; a0
+    host[("Page-locked host memory:&lt;br/&gt;blocks that do not stay,&lt;br/&gt;one copy for both cards")] -.-&gt; c0
+    host -.-&gt; c1
+</code></pre></div>
+<ul>
+<li><strong>What crosses between the cards.</strong> Per block and direction, the attention output of half of the
+  heads for the other card's rows, then the card's new hidden rows: 8,960 bytes per packed row
+  (335 MiB per block both ways at 960x544). The rows travel through page-locked host memory in
+  16 MiB chunks, on streams beside the ones that compute.</li>
+<li><strong>The same numbers.</strong> Every row and every head is computed by the operations the one-card block
+  uses, on one of the cards: the hidden state after the 50 blocks is equal bit for bit, and so is
+  the clip.</li>
+<li><strong>The video decode uses both cards too.</strong> The tiles of a clip are independent and go through the
+  decoder several at a time; the card without the decoder borrows a copy of it for the length of
+  the decode and takes half of the tiles. If that card runs out of memory, the other one finishes
+  the decode alone.</li>
+<li><strong>Selection.</strong> Two CUDA devices select this placement (<code>MiniMaxH3TorchPipeline(placement="auto")</code>);
+  <code>placement="sequence"</code> places consecutive blocks on one device after the other, which is also what
+  more than two devices, the processor and <code>memory_mode="lowest"</code> run. The clip's metadata reports
+  <code>transformer_placement</code> (<code>parallel</code>, <code>single</code> or <code>sequence</code>), <code>transformer_blocks_per_device</code> and
+  <code>decode_devices</code>.</li>
+</ul>
+<h2 id="storage">Storage<a class="headerlink" href="#storage" title="Permanent link">&para;</a></h2>
+<p>The first clip of a process reads about 57 GiB once (conditioner, blocks, projections, decoders).</p>
+<table>
+<thead>
+<tr>
+<th>Package on</th>
+<th style="text-align: right;">Added to the first clip of a process</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NVMe SSD</td>
+<td style="text-align: right;">55 to 75 s</td>
+</tr>
+<tr>
+<td>SATA SSD</td>
+<td style="text-align: right;">about 165 s</td>
+</tr>
+</tbody>
+</table>
+<p>A new prompt reads the conditioner again (24 GiB at 8 bits): 11 s when the system's file cache
+still holds it, which takes about 24 GiB of free host memory beside the pipeline, and 19 to 22 s
+from the NVMe drive when it does not.</p>
+<h2 id="wan-22">Wan 2.2<a class="headerlink" href="#wan-22" title="Permanent link">&para;</a></h2>
+<p>The three Wan 2.2 models run from their <code>AbstractFramework/wan2.2-...-diffusers-8bit</code> and <code>-bf16</code>
+packages or from the official <code>Wan-AI/Wan2.2-...-Diffusers</code> snapshots, with the defaults MLX-Gen
+gives the same models. The UMT5 text encoder is streamed layer by layer, as the MiniMax-H3
+conditioner is. Wan 2.2 runs with classifier-free guidance, so a step is two evaluations of the
+transformer: with two cards, each card runs one of them at the same time.</p>
+<p>Each card holds its own copy of the transformer while it fits; blocks that do not fit visit both
+cards from one page-locked host copy, on a stream beside the one that computes, as the MiniMax-H3
+blocks do. That is how the A14B models, whose experts are 14 GiB each at 8 bits, use two 16 GB
+cards.</p>
+<h3 id="measured-wan-22">Measured: Wan 2.2<a class="headerlink" href="#measured-wan-22" title="Permanent link">&para;</a></h3>
+<p>Wan 2.2 from the 8-bit packages at each model's default canvas, frames and steps (832x480; TI2V-5B:
+121 frames, 50 steps; A14B models: 81 frames, 40 steps), with guidance (two evaluations per step),
+on the host described above; the A14B packages were on the NVMe drive, the TI2V-5B package on a
+SATA SSD.</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Cards</th>
+<th style="text-align: right;">Seconds per step</th>
+<th style="text-align: right;">Clip, model loaded</th>
+<th style="text-align: right;">First clip of a process</th>
+<th>Placement</th>
+<th>Blocks resident per card</th>
+<th style="text-align: right;">Page-locked host memory</th>
+<th style="text-align: right;">Peak GPU memory per card</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TI2V-5B</td>
+<td>two</td>
+<td style="text-align: right;">2.36</td>
+<td style="text-align: right;">149 s</td>
+<td style="text-align: right;">200 s</td>
+<td>one copy per card</td>
+<td>30 of 30</td>
+<td style="text-align: right;">4.9 GiB (the decode card's blocks, kept between clips)</td>
+<td style="text-align: right;">6.2 GiB steps, 7.5 GiB decode</td>
+</tr>
+<tr>
+<td>TI2V-5B</td>
+<td>one</td>
+<td style="text-align: right;">4.57</td>
+<td style="text-align: right;">259 s</td>
+<td style="text-align: right;">304 s</td>
+<td>one card</td>
+<td>30 of 30</td>
+<td style="text-align: right;">4.9 GiB (the blocks that made room for the decode, kept between clips)</td>
+<td style="text-align: right;">6.2 GiB steps, 7.5 GiB decode</td>
+</tr>
+<tr>
+<td>T2V-A14B</td>
+<td>two</td>
+<td style="text-align: right;">20.4</td>
+<td style="text-align: right;">850 s, computed from 8 measured steps</td>
+<td style="text-align: right;">880 s, computed from 8 measured steps</td>
+<td>one copy per card, blocks that do not fit visit from one host copy</td>
+<td>14 to 15 of 40 (low-noise expert 13 to 14)</td>
+<td style="text-align: right;">9.0 to 9.4 GiB per expert, up to 18.4 GiB while the next expert is read ahead</td>
+<td style="text-align: right;">10.1 GiB steps (3.4 GiB or more free at the end of every step), 6.3 GiB decode</td>
+</tr>
+<tr>
+<td>T2V-A14B</td>
+<td>one</td>
+<td style="text-align: right;">40.5</td>
+<td style="text-align: right;">1650 s, computed from 8 measured steps</td>
+<td style="text-align: right;">1670 s, computed from 8 measured steps</td>
+<td>one card, blocks visit</td>
+<td>14 of 40 (low-noise expert 13)</td>
+<td style="text-align: right;">9.0 to 9.4 GiB per expert, up to 18.4 GiB while the next expert is read ahead</td>
+<td style="text-align: right;">9.7 GiB steps (3.6 GiB free at the end of every step), 5.9 GiB decode</td>
+</tr>
+<tr>
+<td>I2V-A14B</td>
+<td>two</td>
+<td style="text-align: right;">20.4</td>
+<td style="text-align: right;">855 s, computed from 8 measured steps</td>
+<td style="text-align: right;">885 s, computed from 8 measured steps</td>
+<td>as T2V-A14B</td>
+<td>as T2V-A14B</td>
+<td style="text-align: right;">as T2V-A14B</td>
+<td style="text-align: right;">as T2V-A14B</td>
+</tr>
+<tr>
+<td>I2V-A14B</td>
+<td>one</td>
+<td style="text-align: right;">40.4</td>
+<td style="text-align: right;">1655 s, computed from 8 measured steps</td>
+<td style="text-align: right;">1680 s, computed from 8 measured steps</td>
+<td>one card, blocks visit</td>
+<td>as T2V-A14B</td>
+<td style="text-align: right;">as T2V-A14B</td>
+<td style="text-align: right;">as T2V-A14B</td>
+</tr>
+</tbody>
+</table>
+<p>What two cards do for each model:</p>
+<ul>
+<li><strong>TI2V-5B</strong>: each card holds the whole transformer (5.2 GiB at 8 bits) and runs one of the two
+  evaluations of a step, so a step takes 2.36 s against 4.57 s on one card (1.9 times as fast).</li>
+<li><strong>T2V-A14B</strong>: an expert (14.4 GiB at 8 bits) does not fit whole on a 16 GB card; each card holds 13 to 15
+  of its 40 blocks and receives the others from one page-locked host copy while it computes, so the two
+  evaluations of a step still run at the same time: 20.4 s per step against 40.4 s on one card (2.0 times as fast).
+  Spreading the blocks over the two cards in order instead (the split placement) takes 30.6 s per step.</li>
+<li><strong>I2V-A14B</strong>: the same as T2V-A14B, with the first frame encoded once per clip (9 s).</li>
+</ul>
+<p>Further measurements, same host and packages:</p>
+<ul>
+<li>The pipeline leaves 2.5 GiB of each card free at the end of a step beside the steps' working memory;
+  the A14B rows were measured with that rule (the I2V-A14B rows and the clip times with an earlier rule
+  that kept 20 to 21 blocks on each card at the same step time: a block that visits instead of staying
+  costs nothing measurable here).</li>
+<li>T2V-A14B at 1280x720, 81 frames, two cards: 72.9 s per step (measured over 2 steps), every block
+  visiting from a 13.9 GiB host copy, 2.9 GiB or more free at the end of each step; the old split
+  placement takes 111.6 s per step there.</li>
+<li>TI2V-5B at 1280x704, 121 frames, 50 steps, two cards: 6.6 s per step, 424 s for the first clip of a
+  process; the decode takes 76 s in five tiles; peak 7.1 GiB per card during the steps, 8.3 GiB on the
+  decode card.</li>
+<li>Without guidance (<code>guidance_scale</code> 1.0 and <code>guidance_2</code> 1.0 on T2V-A14B), a step is one evaluation: it
+  runs on the first card in 20.4 s while the second card holds its copy and stays idle.</li>
+<li>The A14B expert switch: while the high-noise expert computes, the low-noise expert's visiting blocks are
+  read into page-locked memory (6.6 to 7.0 GiB in 5 to 8 s); the switch itself then loads the blocks that
+  stay, 10.5 to 11.4 s in the first clip of a process and 6.4 s when the files are in the system's cache.</li>
+<li>The decode runs in float32 and takes 30 to 35 s for TI2V-5B at 832x480 (two tiles), 16 s for an A14B
+  clip at 832x480 (two tiles). The A14B autoencoder decodes 81 frames at 1280x720 in four tiles in 35 s with
+  10.1 GiB reserved (measured on the decode alone).</li>
+<li>A new prompt costs 12 to 16 s on the NVMe drive (the UMT5 text encoder is read through a card layer by
+  layer, 11 GB), 29 s from the SATA SSD when the system's file cache does not hold it.</li>
+<li>Every placement gives the same clip: the first frames of a T2V-A14B clip on one card, on two cards with
+  one copy each, and on two cards split are identical.</li>
+</ul>
+<h2 id="writing-a-minimax-h3-package">Writing a MiniMax-H3 package<a class="headerlink" href="#writing-a-minimax-h3-package" title="Permanent link">&para;</a></h2>
+<p><code>write_package</code> writes the released snapshot as a package at the width you choose, in the layout
+MLX-Gen reads:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">abstractvision.backends.minimax_h3_package</span><span class="w"> </span><span class="kn">import</span> <span class="n">write_package</span>
+
+<span class="n">write_package</span><span class="p">(</span><span class="s2">"path/to/MiniMax-H3"</span><span class="p">,</span> <span class="s2">"path/to/minimax-h3-8bit"</span><span class="p">,</span> <span class="n">bits</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>     <span class="c1"># 8-bit throughout</span>
+<span class="n">write_package</span><span class="p">(</span><span class="s2">"path/to/MiniMax-H3"</span><span class="p">,</span> <span class="s2">"path/to/minimax-h3-4bit"</span><span class="p">,</span> <span class="n">bits</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>     <span class="c1"># 4-bit conditioner, 6-bit transformer</span>
+<span class="n">write_package</span><span class="p">(</span><span class="s2">"path/to/MiniMax-H3"</span><span class="p">,</span> <span class="s2">"path/to/minimax-h3-bf16"</span><span class="p">,</span> <span class="n">bits</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>  <span class="c1"># the 16-bit weights, repacked</span>
+</code></pre></div>
+<p>The 8-bit package takes 69 GB of disk. A CUDA card, when present, does the quantization.</p>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<ul>
+<li>MiniMax-H3 takes a first frame; no request field carries a closing keyframe.</li>
+<li>The MiniMax-H3 and Wan 2.2 routes need CUDA. <code>--diffusers-device cpu</code> runs them on the processor,
+  which is for tests and small canvases.</li>
+<li>Every MiniMax-H3 block runs on two cards at once with exactly two CUDA devices. More devices
+  place the blocks on one device after the other.</li>
+<li>Each MiniMax-H3 pipeline keeps its own copies of the blocks in host memory: two pipelines alive in
+  one process need that memory twice.</li>
+<li>The two cards exchange rows through host memory. On the measured host a card receives
+  12.7 GiB/s from page-locked memory; a slower link between a card and the host narrows the gain.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.top", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../assets/js/media_carousel.js"></script>
+      
+    
+  </body>
+</html>

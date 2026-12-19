@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../../assets/styles/media_carousel.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -307,6 +307,60 @@
   
   
     <li class="md-nav__item">
+      <a href="../../video-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/" class="md-nav__link">
         
   
@@ -398,10 +452,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -419,8 +473,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -926,6 +980,8 @@ abstractvision<span class="w"> </span>i2i<span class="w"> </span>--provider<span
 abstractvision<span class="w"> </span>upscale<span class="w"> </span>--provider<span class="w"> </span>mlx-gen<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/seedvr2-3b-8bit<span class="w"> </span>--image<span class="w"> </span>./input.png<span class="w"> </span>--resolution<span class="w"> </span>2x<span class="w"> </span>--softness<span class="w"> </span><span class="m">0</span>.25<span class="w"> </span>--open
 abstractvision<span class="w"> </span>t2v<span class="w"> </span>--provider<span class="w"> </span>mlx-gen<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit<span class="w"> </span><span class="s2">"a red fox walking through a snowy forest, cinematic"</span><span class="w"> </span>--width<span class="w"> </span><span class="m">432</span><span class="w"> </span>--height<span class="w"> </span><span class="m">240</span><span class="w"> </span>--frames<span class="w"> </span><span class="m">41</span><span class="w"> </span>--fps<span class="w"> </span><span class="m">10</span><span class="w"> </span>--steps<span class="w"> </span><span class="m">20</span><span class="w"> </span>--guidance-scale<span class="w"> </span><span class="m">4</span>.0<span class="w"> </span>--guidance-2<span class="w"> </span><span class="m">3</span>.0<span class="w"> </span>--open
 abstractvision<span class="w"> </span>i2v<span class="w"> </span>--provider<span class="w"> </span>mlx-gen<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit<span class="w"> </span>--image<span class="w"> </span>./first-frame.png<span class="w"> </span><span class="s2">"slow camera push-in"</span><span class="w"> </span>--width<span class="w"> </span><span class="m">432</span><span class="w"> </span>--height<span class="w"> </span><span class="m">240</span><span class="w"> </span>--frames<span class="w"> </span><span class="m">41</span><span class="w"> </span>--fps<span class="w"> </span><span class="m">10</span><span class="w"> </span>--steps<span class="w"> </span><span class="m">20</span><span class="w"> </span>--guidance-scale<span class="w"> </span><span class="m">3</span>.5<span class="w"> </span>--guidance-2<span class="w"> </span><span class="m">3</span>.5<span class="w"> </span>--open
+abstractvision<span class="w"> </span>t2v<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit<span class="w"> </span><span class="s2">"a red fox walking through a snowy forest, cinematic"</span><span class="w"> </span>--guidance-scale<span class="w"> </span><span class="m">4</span>.0<span class="w"> </span>--guidance-2<span class="w"> </span><span class="m">3</span>.0<span class="w"> </span>--open
+abstractvision<span class="w"> </span>i2v<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit<span class="w"> </span>--image<span class="w"> </span>./first-frame.png<span class="w"> </span><span class="s2">"slow camera push-in"</span><span class="w"> </span>--memory-mode<span class="w"> </span>low<span class="w"> </span>--open
 </code></pre></div>
 <p>For MLX-Gen Wan, one-shot <code>t2v</code> and <code>i2v</code> show denoise-step progress with
 frame context on stderr by default. <code>upscale</code> also shows denoise-step progress
@@ -940,8 +996,11 @@ cannot honour is refused. See <a href="../../api/#memory-modes-memory_mode">Memo
 <p><code>t2i</code>, <code>i2i</code>, <code>t2v</code> and <code>i2v</code> take <code>--quantize BITS</code> (load-time quantization of a
 source snapshot on MLX-Gen; refused elsewhere). <code>t2v</code> and <code>i2v</code> take the soundtrack
 options of MiniMax-H3: <code>--soundscape</code>, <code>--music</code>, <code>--no-audio</code>, <code>--audio-shift</code>
-(<code>--flow-shift</code> is its video shift):</p>
+(<code>--flow-shift</code> is its video shift). <code>--base-model</code> (also spelled <code>--mflux-base-model</code>) picks its schedule
+on both providers that run it, MLX-Gen on Apple silicon and Diffusers on NVIDIA cards:</p>
 <div class="highlight"><pre><span></span><code>abstractvision<span class="w"> </span>t2v<span class="w"> </span>--provider<span class="w"> </span>mlx-gen<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/minimax-h3-8bit<span class="w"> </span>--mflux-base-model<span class="w"> </span>minimax-h3-turbo-544p<span class="w"> </span><span class="s2">"A red fox trots through fresh snow at dawn."</span><span class="w"> </span>--soundscape<span class="w"> </span><span class="s2">"Paws in dry snow, faint wind."</span><span class="w"> </span>--music<span class="w"> </span><span class="s2">"Sparse piano."</span><span class="w"> </span>--width<span class="w"> </span><span class="m">640</span><span class="w"> </span>--height<span class="w"> </span><span class="m">352</span><span class="w"> </span>--frames<span class="w"> </span><span class="m">124</span><span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span><span class="w"> </span>--open
+abstractvision<span class="w"> </span>t2v<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/minimax-h3-8bit<span class="w"> </span>--base-model<span class="w"> </span>minimax-h3-turbo-544p<span class="w"> </span><span class="s2">"A red fox trots through fresh snow at dawn."</span><span class="w"> </span>--soundscape<span class="w"> </span><span class="s2">"Paws in dry snow, faint wind."</span><span class="w"> </span>--music<span class="w"> </span><span class="s2">"Sparse piano."</span><span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span><span class="w"> </span>--open
+abstractvision<span class="w"> </span>i2v<span class="w"> </span>--provider<span class="w"> </span>diffusers<span class="w"> </span>--model<span class="w"> </span>AbstractFramework/minimax-h3-8bit<span class="w"> </span>--image<span class="w"> </span>./first-frame.png<span class="w"> </span><span class="s2">"The fox looks up."</span><span class="w"> </span>--no-audio
 </code></pre></div>
 <h2 id="interactive-cli-backend-selection">Interactive CLI backend selection<a class="headerlink" href="#interactive-cli-backend-selection" title="Permanent link">&para;</a></h2>
 <p>Inside <code>abstractvision cli</code>:</p>
@@ -954,7 +1013,7 @@ options of MiniMax-H3: <code>--soundscape</code>, <code>--music</code>, <code>--
 <li><code>/backend sdcpp &lt;diffusion_model.gguf&gt; &lt;vae.safetensors&gt; &lt;llm.gguf&gt; [sd_cli_path]</code></li>
 </ul>
 <p>Run <code>/help</code> in the interactive CLI to see the full command list (generated by <code>_repl_help()</code> in <a href="../../src/abstractvision/cli.py"><code>../../src/abstractvision/cli.py</code></a>).</p>
-<p>Interactive generation commands include <code>/t2i</code>, <code>/i2i</code>, <code>/t2v</code>, and <code>/i2v</code>. The local Diffusers <code>text_to_video</code> path remains experimental and disabled from the normal local surfaces, while MLX-Gen Wan supports local <code>t2v</code> and <code>i2v</code>. Interactive image commands follow the same size rule as one-shot commands: omit width and height unless you intentionally want a specific backend-supported size.</p>
+<p>Interactive generation commands include <code>/t2i</code>, <code>/i2i</code>, <code>/t2v</code>, and <code>/i2v</code>. The local Diffusers <code>text_to_video</code> path on vendor pipelines remains experimental and disabled from the normal local surfaces, while Wan 2.2 and MiniMax-H3 support local <code>t2v</code> and <code>i2v</code> through MLX-Gen and, on NVIDIA cards, through <code>/backend diffusers &lt;model&gt;</code>. <code>/t2v</code> and <code>/i2v</code> pass <code>--flow-shift</code>, <code>--soundscape</code>, <code>--music</code>, <code>--audio-shift</code> and <code>--no-audio</code> as typed request fields; <code>--no-audio</code> is a flag, so it is the last word of the command or is followed by another flag. Interactive image commands follow the same size rule as one-shot commands: omit width and height unless you intentionally want a specific backend-supported size.</p>
 <p>Examples:</p>
 <div class="highlight"><pre><span></span><code>/backend mlx-gen AbstractFramework/qwen-image-2512-4bit
 /t2i "a studio product photo of a white ceramic mug" --steps 20 --guidance-scale 1.0 --open
@@ -1055,10 +1114,12 @@ short name (<code>minimax-h3-4bit</code>), or a model id (<code>MiniMaxAI/MiniMa
   <code>black-forest-labs/flux-3-image-klein</code> and <code>-base</code> under the FLUX Kommunity License v1.0): accept the licence on
   the repository page while logged in to Hugging Face, then authenticate (<code>hf auth login</code>, <code>HF_TOKEN</code>, or
   <code>--token</code>). A refused download ends with a message naming the page and the licence.</li>
-<li><code>--base-model &lt;schedule&gt;</code>: for MLX-Gen models whose schedules load an adapter, the adapter is part of
+<li><code>--base-model &lt;schedule&gt;</code>: for models whose schedules load an adapter (MLX-Gen packages, and MiniMax-H3
+  on the Diffusers rows), the adapter is part of
   the plan (what it is, cached or to fetch, its size) and is fetched into huggingface_hub's cache, where
-  mlx-gen finds it. The MiniMax-H3 Turbo schedules <code>minimax-h3-turbo-544p</code> and <code>minimax-h3-turbo</code> load a
-  lightx2v Turbo LoRA; <code>minimax-h3</code> loads none. Which adapter a schedule loads is read from mlx-gen: a
+  mlx-gen and the MiniMax-H3 PyTorch pipeline find it. The MiniMax-H3 Turbo schedules <code>minimax-h3-turbo-544p</code> and <code>minimax-h3-turbo</code> load a
+  lightx2v Turbo LoRA; <code>minimax-h3</code> loads none. Which adapter a schedule loads is read from mlx-gen for an MLX-Gen row, and from the PyTorch pipeline for
+  a Diffusers row of MiniMax-H3: a
   <code>--base-model</code> that is not a schedule of the package, or an adapter that cannot be named because
   mlx-gen is not installed, stops the command before anything is fetched. Without <code>--base-model</code>, the
   command prints the schedules whose adapter is absent, with the command that fetches it.</li>
@@ -1083,6 +1144,17 @@ abstractvision<span class="w"> </span>download<span class="w"> </span>MiniMaxAI/
 abstractvision<span class="w"> </span>download<span class="w"> </span>MiniMaxAI/MiniMax-H3<span class="w"> </span>--bits<span class="w"> </span><span class="m">4</span>
 abstractvision<span class="w"> </span>download<span class="w"> </span>MiniMaxAI/MiniMax-H3<span class="w"> </span>--allow-non-8bit<span class="w">   </span><span class="c1"># the source repository</span>
 </code></pre></div>
+<p>The names of MiniMax-H3 select the same repositories on every host: MLX-Gen rows on Apple silicon, and
+Diffusers rows (for the PyTorch pipeline that runs them on NVIDIA cards) where the host has no <code>mlx</code> target.
+<code>--provider diffusers</code> selects the Diffusers rows on any host.</p>
+<p>Wan 2.2 has Diffusers rows for the same packages. Where the host has no <code>mlx</code> target, a model's key or id
+selects its recommended 8-bit package, <code>--bits 16</code> the BF16 one, and an official repository id that
+repository:</p>
+<div class="highlight"><pre><span></span><code>abstractvision<span class="w"> </span>download<span class="w"> </span>wan2.2-t2v-a14b<span class="w">                       </span><span class="c1"># the 8-bit package</span>
+abstractvision<span class="w"> </span>download<span class="w"> </span>wan2.2-t2v-a14b<span class="w"> </span>--bits<span class="w"> </span><span class="m">16</span>
+abstractvision<span class="w"> </span>download<span class="w"> </span>Wan-AI/Wan2.2-T2V-A14B-Diffusers<span class="w">      </span><span class="c1"># the official repository (float32 transformers)</span>
+</code></pre></div>
+<p>On Apple silicon the same key names several MLX-Gen packages, and the command stops with the list of packages to name.</p>
 <h3 id="openai-openai-compatible-http-backend">OpenAI / OpenAI-Compatible HTTP Backend<a class="headerlink" href="#openai-openai-compatible-http-backend" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>OPENAI_BASE_URL</code> — optional OpenAI-compatible <code>/v1</code> endpoint override; when unset, the official OpenAI profile uses <code>https://api.openai.com/v1</code></li>
@@ -1103,6 +1175,9 @@ abstractvision<span class="w"> </span>download<span class="w"> </span>MiniMaxAI/
 <li><code>ABSTRACTVISION_DIFFUSERS_TORCH_DTYPE</code> — optional (<code>float16</code>, <code>bfloat16</code>, <code>float32</code>); FLUX.3 Image Klein runs in <code>bfloat16</code> (the default on an accelerator) or <code>float32</code> (the default on the processor) and refuses any other value</li>
 <li><code>ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD</code> — <code>0</code> (default/cache-only/offline) or <code>1</code> to permit runtime downloads</li>
 <li><code>ABSTRACTVISION_DIFFUSERS_AUTO_RETRY_FP32</code> — <code>1</code> (default) or <code>0</code> (MPS-only image fallback behavior; local video does not auto-promote above 16-bit on MPS)</li>
+<li><code>ABSTRACTVISION_MFLUX_BASE_MODEL</code> (CLI <code>--base-model</code> / <code>--mflux-base-model</code>, plugin <code>vision_mflux_base_model</code>) — for MiniMax-H3 on this backend, its schedule: <code>minimax-h3</code> (default), <code>minimax-h3-turbo</code> or <code>minimax-h3-turbo-544p</code>; no other Diffusers model reads it</li>
+<li>MiniMax-H3 and Wan 2.2 run on CUDA devices: <code>auto</code> and <code>cuda</code> use the visible cards, <code>cuda:N</code> one card, and without CUDA they are refused unless the device is set to <code>cpu</code></li>
+<li><code>ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1</code> does not apply to the model weights of MiniMax-H3 and Wan 2.2: they are read from the cache only, and <code>abstractvision download</code> fetches them</li>
 </ul>
 <p>Playground-only Diffusers vars:
 - <code>ABSTRACTVISION_ALLOW_DOWNLOAD</code> — legacy fallback used only when <code>ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD</code> is unset

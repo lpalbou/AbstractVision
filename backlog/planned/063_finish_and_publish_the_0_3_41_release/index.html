@@ -1,0 +1,1076 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Model-agnostic generative vision abstractions for image and video workflows.">
+      
+      
+      
+        <link rel="canonical" href="https://lpalbou.github.io/abstractvision/backlog/planned/063_finish_and_publish_the_0_3_41_release/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>063 finish and publish the 0 3 41 release - AbstractVision</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/styles/media_carousel.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#task-063-finish-and-publish-the-0341-release" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="AbstractVision" class="md-header__button md-logo" aria-label="AbstractVision" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            AbstractVision
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              063 finish and publish the 0 3 41 release
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/lpalbou/abstractvision" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lpalbou/abstractvision
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="AbstractVision" class="md-nav__button md-logo" aria-label="AbstractVision" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    AbstractVision
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lpalbou/abstractvision" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lpalbou/abstractvision
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../mlx-gen-local-examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX-Gen Local Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../video-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../images-on-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Models on NVIDIA Cards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backends
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Artifacts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/capabilities-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Capabilities Registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/abstractcore-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AbstractCore Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#task-063-finish-and-publish-the-0341-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 063: Finish and publish the 0.3.41 release
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#main-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Main goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secondary-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secondary goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#context-problem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context / problem
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#research-options-and-references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Research, options, and references
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dependencies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#implementation-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implementation plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#success-criteria" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Success criteria
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#test-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#progress" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Progress
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report-fill-only-when-completed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report (fill only when completed)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Report (fill only when completed)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Summary
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+  <h1>063 finish and publish the 0 3 41 release</h1>
+
+<h2 id="task-063-finish-and-publish-the-0341-release">Task 063: Finish and publish the 0.3.41 release<a class="headerlink" href="#task-063-finish-and-publish-the-0341-release" title="Permanent link">&para;</a></h2>
+<p><strong>Date</strong>: 2026-12-17<br />
+<strong>Status</strong>: Planned<br />
+<strong>Priority</strong>: P0  </p>
+<hr />
+<h2 id="main-goals">Main goals<a class="headerlink" href="#main-goals" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Publish AbstractVision 0.3.41 (video and image models on NVIDIA cards, on Windows and Linux, on one card or
+  two) to PyPI from <code>main</code>, with its tag, GitHub release and documentation site.</li>
+</ul>
+<h2 id="secondary-goals">Secondary goals<a class="headerlink" href="#secondary-goals" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Leave a record of what was checked before the release and of what was not.</li>
+</ul>
+<hr />
+<h2 id="context-problem">Context / problem<a class="headerlink" href="#context-problem" title="Permanent link">&para;</a></h2>
+<p>The release was prepared and then paused by the owner on 2026-12-17, before anything was committed. Nothing of
+0.3.41 is on GitHub or on PyPI: <code>origin/main</code> and the latest PyPI version are 0.3.40 (commit <code>951c96a</code>, checked
+with <code>git fetch</code> and <code>https://pypi.org/pypi/abstractvision/json</code> that day; there was nothing to pull).</p>
+<p>Where the work is:</p>
+<ul>
+<li>The release worktree, branch <code>release/0.3.41</code>, HEAD <code>951c96a</code>. Everything is
+  uncommitted. The version (<code>src/abstractvision/__init__.py</code>), the changelog section and the installer pins
+  (<code>scripts/install.sh</code>, <code>scripts/install.ps1</code>) already say 0.3.41.</li>
+<li>Staged: the release as it stood on 2026-12-09 (83 files).</li>
+<li>Not staged, all part of the release:</li>
+<li><code>src/abstractvision/model_downloads.py</code>, <code>src/abstractvision/integrations/abstractcore_plugin.py</code>: a
+    download row limited to some host profiles does not exist on a host of another profile (written
+    2026-12-09, after the last full test run of that day).</li>
+<li><code>src/abstractvision/playground_server.py</code>: a Diffusers row is listed under the repository it downloads.</li>
+<li><code>tests/test_flux3_backend_binding.py</code>, <code>tests/test_playground_server.py</code>: see task 059's validation notes.</li>
+<li><code>CHANGELOG.md</code> (dated 2026-12-17, playground entry, clip lengths), <code>docs/video-on-nvidia.md</code> (section
+    "Clip length"), <code>playground/README.md</code>, <code>llms-full.txt</code> (regenerated), <code>docs/backlog/</code> (this item, 059).</li>
+</ul>
+<p>What was done on 2026-12-17:</p>
+<ul>
+<li>MiniMax-H3 was run end to end on this worktree's code, on two GeForce RTX 5070 Ti under Windows 10, from a
+  first frame, eight clips of 5.2 s, 10.1 s and 14.4 s at 960x544 and one at 544x736 (figures in
+  <code>docs/video-on-nvidia.md</code>, "Clip length"). The runs went through a local test harness outside the
+  repository, which is not part of the release.</li>
+<li>Six tests failed on this host with its cards visible and passed with <code>CUDA_VISIBLE_DEVICES=""</code>
+  (five in <code>tests/test_flux3_backend_binding.py</code>, one in <code>tests/test_playground_server.py</code>). Five described
+  hosts without NVIDIA cards and now name their host profile; one showed a defect in the playground's model
+  list, which is fixed (task 059, validation notes). Both files now pass both ways, apart from the five
+  errors 0.3.40 has on Windows ("Could not determine home directory").</li>
+<li>The documentation pass (coredoc) on the release's pages, and <code>llms-full.txt</code> regenerated with
+  <code>scripts/generate_llms_full.py</code>.</li>
+</ul>
+<hr />
+<h2 id="constraints">Constraints<a class="headerlink" href="#constraints" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The release procedure is the <code>abstract-release</code> skill (<code>references/release-process.md</code>): release branch, pull
+  request, CI green, <code>gh pr merge &lt;N&gt; --merge</code> run alone, then the tag <code>v0.3.41</code> on <code>main</code>; <code>release.yml</code>
+  publishes on the tag push (the <code>pypi</code> environment has no branch restriction).</li>
+<li>CI runs on Linux without a GPU. A branch whose CI would be red is not pushed.</li>
+<li>The root <code>abstractframework</code> package is released by the owner only. Until it pins 0.3.41, the one-line
+  installer keeps installing the version the framework pins.</li>
+<li>The local test harness stays out of the repository.</li>
+</ul>
+<hr />
+<h2 id="research-options-and-references">Research, options, and references<a class="headerlink" href="#research-options-and-references" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Linux check before the push.</strong> Docker Desktop reproduces the CI jobs (<code>python:3.9-slim</code> and
+  <code>python:3.13-slim</code> for the base job, <code>python:3.12-slim</code> for the Diffusers job; recipe in the workspace
+  notes on Windows test baselines). It was started on 2026-12-17 and not used. Option A: run the jobs there
+  first. Option B: let the pull request's CI be the judge. A is the procedure's rule ("never red by design").</li>
+<li><strong>Wan 2.2 proof.</strong> The A14B 8-bit packages were on a drive that is no longer in the machine; TI2V-5B 8-bit is
+  in the default Hugging Face cache. Wan 2.2 was last run end to end on 2026-12-09 and its code has not
+  changed since (no file of the worktree is newer than 2026-12-09 11:30 except those listed above).</li>
+<li>References:</li>
+<li><code>.github/workflows/ci.yml</code>, <code>.github/workflows/release.yml</code></li>
+<li><code>docs/backlog/completed/055_minimax_h3_and_wan_on_nvidia_cards.md</code>,
+    <code>056_two_cards_for_one_minimax_h3_clip.md</code>, <code>059_abstractframework_packages_as_the_default_on_nvidia.md</code></li>
+<li><code>docs/backlog/proposed/057_video_on_nvidia_validation_still_open.md</code></li>
+</ul>
+<hr />
+<h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
+<p><strong>Chosen approach</strong>: finish the checks below in order, then release through a pull request and a tag.</p>
+<p><strong>Why</strong>:
+- The six failures of 2026-12-17 were visible only on an NVIDIA host, which CI does not have: the local
+  suite on this host is part of the gate for this release, beside the Linux jobs.</p>
+<hr />
+<h2 id="dependencies">Dependencies<a class="headerlink" href="#dependencies" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>ADRs</strong>:</li>
+<li><code>docs/adr/0005_curated_capability_registry_and_download_catalog.md</code></li>
+<li><strong>Backlog tasks</strong>:</li>
+<li>Completed: <code>docs/backlog/completed/055_minimax_h3_and_wan_on_nvidia_cards.md</code></li>
+<li>Completed: <code>docs/backlog/completed/056_two_cards_for_one_minimax_h3_clip.md</code></li>
+<li>Completed: <code>docs/backlog/completed/059_abstractframework_packages_as_the_default_on_nvidia.md</code></li>
+<li>Proposed: <code>docs/backlog/proposed/057_video_on_nvidia_validation_still_open.md</code></li>
+</ul>
+<hr />
+<h2 id="implementation-plan">Implementation plan<a class="headerlink" href="#implementation-plan" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Full suite on this host, cards visible: <code>PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"</code>
+   in the local PyTorch/CUDA environment. Compare the failing test names with the 0.3.40 baseline run on the
+   same host (515 names): no new name. A run was started on 2026-12-17 (see "Progress" below).</li>
+<li>Read the independent review of the changes to files that existed in 0.3.40 (see "Progress" below); fix what
+   it confirms and re-run the tests concerned.</li>
+<li>Linux: the base job on Python 3.9 and 3.13 and the Diffusers job, in containers, on a copy of the worktree.</li>
+<li>Packaging and docs: <code>python -m build</code>, <code>twine check dist/*</code>, the base wheel smoke of <code>ci.yml</code> in a clean
+   environment, <code>mkdocs build -q</code>.</li>
+<li>Stage the release files (not <code>dist/</code>, not scratch output), commit, push <code>release/0.3.41</code>, open the pull
+   request with the commands and results of steps 1 to 4 in its body.</li>
+<li>Merge on green, tag <code>v0.3.41</code> on <code>main</code>, follow <code>release.yml</code>, confirm 0.3.41 on the PyPI index
+   (<code>pypi_visibility_gate.py --wait 900 abstractvision==0.3.41</code>).</li>
+<li>Move this item to <code>completed/</code> with its report; update the counts in <code>docs/backlog/README.md</code>.</li>
+<li>Tell the owner what the one-line installer delivers: 0.3.41 reaches it with the next framework release.</li>
+</ol>
+<hr />
+<h2 id="success-criteria">Success criteria<a class="headerlink" href="#success-criteria" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>pip index versions abstractvision</code> lists 0.3.41 and the release run is green for the tagged commit.</li>
+<li>The full suite on the NVIDIA host shows no failing test name that 0.3.40 does not have there.</li>
+<li>The local test harness is in no commit.</li>
+</ul>
+<hr />
+<h2 id="test-plan">Test plan<a class="headerlink" href="#test-plan" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>python -m unittest discover -s tests -p "test_*.py" -q</code> (this host, cards visible, and Linux 3.9 / 3.13)</li>
+<li><code>python -m unittest tests.test_flux3_backend_binding tests.test_playground_server</code> with the cards visible and
+  with <code>CUDA_VISIBLE_DEVICES=""</code></li>
+<li>The Diffusers job's test list of <code>.github/workflows/ci.yml</code> on Linux with <code>.[diffusers]</code> and <code>av</code></li>
+</ul>
+<hr />
+<h2 id="progress">Progress<a class="headerlink" href="#progress" title="Permanent link">&para;</a></h2>
+<ul>
+<li>2026-12-17: steps 1 and 2 were started and the work was paused before their results were read.</li>
+<li>2026-12-19, step 1: the full suite on this host (1615 tests) fails exactly the tests 0.3.40 fails here
+  (476 names, none new).</li>
+<li>2026-12-19, step 2, the review's confirmed findings and what was done:</li>
+<li><code>VisionManager.generate_image_batch</code> raised <code>TypeError</code> when a progress key was passed as <code>None</code> on the
+    batch path: it now moves the progress keys to <code>extra</code> as <code>generate_image</code> does
+    (<code>tests/test_manager_capability_checks.py</code>, <code>..._takes_a_progress_argument_as_generate_image_does</code>).</li>
+<li>The Diffusers backend advertised MiniMax-H3 and Wan 2.2 video, and listed cached MLX-Gen image packages
+    (SeedVR2 as a text-to-image model), on hosts where its pipelines refuse to run (Apple silicon, processor-only
+    hosts). <code>_own_pipelines_run_here</code> (device <code>cpu</code>, else the <code>cuda</code> host profile) now gates
+    <code>_supported_task_names</code>, <code>_supports_backend_task</code> and the discovery of cached folders, whose tasks come
+    from the folder's content (<code>_discovered_model_tasks</code>, <code>_PACKAGE_FAMILY_TASKS</code>: SeedVR2 restores images).
+    Tests: <code>test_wan_diffusers_backend.py::...video_tasks_are_advertised_only_where_the_pipeline_runs</code>,
+    <code>test_huggingface_diffusers_backend.py::...a_discovered_folder_is_listed_for_what_its_content_runs_here</code>.</li>
+<li>In the AbstractCore plugin, an uncached <code>minimax-h3</code> (or a Wan name) on a Mac bound to the Diffusers backend,
+    which refuses it there, instead of MLX-Gen, which names the download. <code>_shared_repository_for_diffusers</code>
+    now counts a video repository (an entry whose tasks are all video) as shared on the <code>cuda</code> host profile
+    only; the catalog rows are unchanged (a processor-only host still selects the Diffusers 8-bit packages for
+    download, as the Dec 9 design and its tests say). <code>tests/test_flux3_backend_binding.py</code> names the host
+    profile of every binding (an NVIDIA host unless said otherwise) and pins both kinds.</li>
+<li>README's link to the changelog section carries the section's date.</li>
+<li>Tried and undone: <code>"profiles": ["cuda"]</code> on the ten new Diffusers video rows of the catalog. It restores
+    the 0.3.40 selection on non-NVIDIA hosts but contradicts about fifteen staged tests of the Dec 9 design
+    (<code>test_wan_catalog</code>, <code>test_minimax_h3_catalog</code>, <code>test_download_catalog</code>), so the design was kept.</li>
+<li>2026-12-19, step 3, before the fixes above: the Linux base jobs (Python 3.9: 1481 tests OK; 3.13: 1481 OK, after
+  one test of 0.3.40 behaviour was updated) and the Diffusers job (482 tests OK) passed in containers. They run
+  again after the fixes.</li>
+<li>2026-12-19, step 4: <code>python -m build</code> and <code>twine check</code> pass; the wheel installs in a clean Python 3.9 and imports
+  without torch, diffusers, transformers or PIL; <code>mkdocs build</code> passes. The <code>dev</code> extra gained <code>imageio-ffmpeg</code>
+  and <code>ftfy</code>, as the other torch extras have.</li>
+<li>2026-12-19, after the fixes, on the final tree: Windows full suite 1618 tests, failing exactly the 476 names
+  0.3.40 fails here; the affected modules with the cards visible and hidden
+  (<code>CUDA_VISIBLE_DEVICES=-1</code>) likewise; Linux containers: base job Python 3.9 and 3.13, 1482 tests each, OK;
+  Diffusers job 484 tests, OK.</li>
+</ul>
+<hr />
+<h2 id="report-fill-only-when-completed">Report (fill only when completed)<a class="headerlink" href="#report-fill-only-when-completed" title="Permanent link">&para;</a></h2>
+<h3 id="summary">Summary<a class="headerlink" href="#summary" title="Permanent link">&para;</a></h3>
+<h3 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.tracking", "navigation.top", "content.code.copy"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../../assets/js/media_carousel.js"></script>
+      
+    
+  </body>
+</html>
