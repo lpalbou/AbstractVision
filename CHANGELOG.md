@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.42 - unreleased
+
+### New
+
+- **The publisher's FP8 transformers on the Diffusers backend.** The catalog listed Black Forest
+  Labs' FP8 side artifacts (`black-forest-labs/FLUX.2-klein-9b-fp8` and the 9B KV, Base 4B, Base
+  9B and FLUX.1 dev ones) as Diffusers components the Diffusers engine could neither select nor
+  load. Now the Diffusers engine selects them (`abstractvision download <repo>`, or the model name
+  with `--bits 8`; the model name alone keeps the 16-bit snapshot), their download brings the
+  upstream snapshot's text encoder, VAE, tokenizer and scheduler without its 16-bit transformer,
+  and the backend loads the transformer from the single FP8 file with the upstream transformer's
+  class against the upstream config, kept in FP8 storage and computed in the pipeline's dtype
+  (Diffusers' layerwise casting), inside the upstream pipeline. An upstream snapshot id never
+  selects its FP8 component. `model_downloads.preset_engine_serves` and
+  `upstream_component_patterns` are the two new names hosts read.
+
 ## 0.3.41 - 2026-12-17
 
 This release brings local video generation to NVIDIA cards. The Diffusers backend runs MiniMax-H3 (video with a

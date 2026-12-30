@@ -1373,6 +1373,17 @@ class _DiffusersGGUFTransformerSpec:
 
 
 @dataclass(frozen=True)
+class _DiffusersFP8TransformerSpec:
+    """An official FP8 transformer (a single safetensors file, `engine="diffusers-component"` in the
+    catalog) that replaces the transformer of its upstream repository's pipeline: FLUX.2 [klein] 9B
+    from `black-forest-labs/FLUX.2-klein-9b-fp8` inside `black-forest-labs/FLUX.2-klein-9B`."""
+
+    base_model_id: str
+    fp8_repo_id: str
+    fp8_patterns: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class HuggingFaceDiffusersBackendConfig:
     """Config for a local Diffusers backend.
 
@@ -1606,6 +1617,10 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             gguf_spec = self._diffusers_gguf_transformer_spec()
             if gguf_spec is not None:
                 raw = gguf_spec.base_model_id
+            else:
+                fp8_spec = self._diffusers_fp8_transformer_spec()
+                if fp8_spec is not None:
+                    raw = fp8_spec.base_model_id
         reg = self._registry()
         if reg is not None:
             try:
@@ -1689,6 +1704,124 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             if matches:
                 return matches[0]
         return None
+
+    def _diffusers_fp8_transformer_spec(self) -> Optional[_DiffusersFP8TransformerSpec]:
+        """The official FP8 component the configured model id names, with the upstream repository
+        whose pipeline it completes; None for any other model id."""
+        raw = str(self._cfg.model_id or "").strip()
+        if not raw or Path(raw).expanduser().exists():
+            return None
+        try:
+            from ..model_downloads import find_model_preset
+
+            preset = find_model_preset(raw, target="fp8", engine="diffusers-component", require_8bit=False)
+        except Exception:
+            return None
+        # The component's own repository id, named exactly: a model name or an upstream snapshot id
+        # (black-forest-labs/FLUX.2-klein-4B) selects the snapshot, never its FP8 side artifact.
+        if (
+            str(preset.engine) != "diffusers-component"
+            or not preset.upstream_repo_id
+            or str(preset.repo_id).strip().lower() != raw.lower()
+        ):
+            return None
+        patterns = tuple(
+            str(pattern) for pattern in preset.allow_patterns if ".safetensors" in str(pattern).strip().lower()
+        )
+        return _DiffusersFP8TransformerSpec(
+            base_model_id=str(preset.upstream_repo_id).strip(),
+            fp8_repo_id=str(preset.repo_id).strip(),
+            fp8_patterns=patterns or ("*.safetensors",),
+        )
+
+    def _resolve_fp8_transformer_path(self, spec: _DiffusersFP8TransformerSpec) -> Path:
+        snapshot = resolve_hf_repo_snapshot(
+            spec.fp8_repo_id,
+            revision=str(self._cfg.revision or "main").strip() or "main",
+            extra_roots=self._hf_cache_roots(),
+            require_weight_files=True,
+        )
+        if snapshot is not None:
+            found = self._find_first_file(snapshot, spec.fp8_patterns)
+            if found is not None:
+                return found
+        if self._may_download(spec.fp8_repo_id):
+            try:
+                from huggingface_hub import snapshot_download
+
+                fetched = Path(
+                    snapshot_download(
+                        repo_id=spec.fp8_repo_id,
+                        repo_type="model",
+                        revision=str(self._cfg.revision or "main").strip() or None,
+                        cache_dir=str(self._cfg.cache_dir) if self._cfg.cache_dir else None,
+                        allow_patterns=list(spec.fp8_patterns) + ["*.json", "*.md", "LICENSE*"],
+                    )
+                )
+                found = self._find_first_file(fetched, spec.fp8_patterns)
+                if found is not None:
+                    return found
+            except Exception:
+                pass
+        raise ValueError(
+            f"The FP8 transformer of {spec.fp8_repo_id} is not available locally (expected "
+            f"{spec.fp8_patterns!r}). Download it first with `abstractvision download {spec.fp8_repo_id}`, "
+            f"which also fetches the parts of {spec.base_model_id} the pipeline is built from."
+        )
+
+    def _load_fp8_transformer(
+        self,
+        *,
+        spec: _DiffusersFP8TransformerSpec,
+        fp8_path: Path,
+        torch: Any,
+        torch_dtype: Any,
+        device: str,
+    ) -> Any:
+        """The upstream pipeline's transformer class, loaded from the single FP8 file against the
+        upstream transformer config, its weights kept in FP8 storage and computed in `torch_dtype`
+        (Diffusers' layerwise casting), so the component costs what it weighs on disk."""
+        import json
+
+        import diffusers  # type: ignore
+        from huggingface_hub import hf_hub_download
+
+        compute_dtype = torch_dtype or getattr(torch, "bfloat16", None)
+        local_only = not self._may_download(spec.base_model_id)
+        common: Dict[str, Any] = {"local_files_only": local_only}
+        if self._cfg.cache_dir:
+            common["cache_dir"] = str(self._cfg.cache_dir)
+        if self._cfg.revision:
+            common["revision"] = str(self._cfg.revision)
+        with _hf_offline_env(local_only):
+            config_path = hf_hub_download(spec.base_model_id, "transformer/config.json", **common)
+            with open(config_path, "r", encoding="utf-8") as handle:
+                class_name = str(json.load(handle).get("_class_name") or "")
+            transformer_class = getattr(diffusers, class_name, None)
+            if transformer_class is None or not hasattr(transformer_class, "from_single_file"):
+                raise ValueError(
+                    f"The transformer of {spec.base_model_id} ({class_name or 'unknown class'}) cannot be "
+                    f"loaded from a single file by this diffusers build."
+                )
+            transformer = transformer_class.from_single_file(
+                str(fp8_path),
+                config=spec.base_model_id,
+                subfolder="transformer",
+                torch_dtype=compute_dtype,
+                **common,
+            )
+        storage_dtype = getattr(torch, "float8_e4m3fn", None)
+        if storage_dtype is not None and callable(getattr(transformer, "enable_layerwise_casting", None)):
+            try:
+                transformer.enable_layerwise_casting(storage_dtype=storage_dtype, compute_dtype=compute_dtype)
+                setattr(transformer, "_abstractvision_fp8_storage", True)
+            except Exception as exc:
+                logger.warning("Diffusers: FP8 storage for %s not applied (%s); the transformer runs in %s",
+                               spec.fp8_repo_id, exc, compute_dtype)
+        try:
+            return transformer.to(str(device))
+        except Exception:
+            return transformer
 
     def _resolve_gguf_transformer_path(self, spec: _DiffusersGGUFTransformerSpec) -> Path:
         if spec.gguf_path is not None:
@@ -2687,7 +2820,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 include_non_8bit=True,
                 include_all_targets=False,
             ):
-                if str(preset.target or "").strip().lower() != "gguf":
+                if str(preset.target or "").strip().lower() not in {"gguf", "fp8"}:
                     continue
                 base_model_id = str(preset.upstream_repo_id or preset.repo_id).strip()
                 tasks = self._supported_task_names(base_model_id)
@@ -3038,8 +3171,10 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 field="torch_dtype",
                 supported=("bfloat16", "float32"),
             )
+        fp8_spec = self._diffusers_fp8_transformer_spec() if gguf_spec is None else None
+        component_spec = gguf_spec or fp8_spec
         load_model_id = str(
-            gguf_spec.base_model_id if gguf_spec is not None else self._cfg.model_id
+            component_spec.base_model_id if component_spec is not None else self._cfg.model_id
         )
         may_download = self._may_download(load_model_id)
         common = self._pipeline_common_kwargs(load_model_id)
@@ -3060,6 +3195,19 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 torch_dtype=torch_dtype,
                 device=str(device),
             )
+        elif fp8_spec is not None:
+            if kind not in {"t2i", "i2i", "inpaint"}:
+                raise ValueError("An FP8 transformer component is loaded for image pipelines only.")
+            fp8_path = self._resolve_fp8_transformer_path(fp8_spec)
+            # The same slot as a GGUF transformer: the pipeline is built around it, and the
+            # pipeline's dtype is left alone (the component keeps its own storage).
+            gguf_transformer = self._load_fp8_transformer(
+                spec=fp8_spec,
+                fp8_path=fp8_path,
+                torch=torch,
+                torch_dtype=torch_dtype,
+                device=str(device),
+            )
 
         # Auto-select checkpoint variants when appropriate (best-effort).
         # Prefer fp16 on GPU backends (CUDA/MPS) to cut memory/disk use, but never on CPU.
@@ -3067,7 +3215,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
         # Important: many repos do NOT ship an fp16 variant, so we must fall back cleanly.
         auto_variant: Optional[str] = None
         if (
-            gguf_spec is None
+            component_spec is None
             and own_pipeline_class is None
             and not str(getattr(self._cfg, "variant", "") or "").strip()
             and str(device).strip().lower() != "cpu"
