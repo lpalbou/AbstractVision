@@ -544,16 +544,18 @@ class PackagedImagePipeline:
             device, self._build_transformer(device), self._build_vae(vae_device), vae_device
         )
 
-    def add_denoiser(self) -> bool:
-        """A second transformer and autoencoder on another visible card, for two images at once.
+    def add_denoiser(self, target: Any = None) -> bool:
+        """A second transformer and autoencoder on another visible card, for two images at once
+        or for a request that names that card (`place_copies`).
 
         Only with `device="cuda"` (every visible card) and when that card keeps its working room
-        after the copy. Returns whether there are now two.
+        after the copy (the copy, 3 GiB of activations and the 2 GiB reserve must be free, the
+        card's cache handed back first). Without `target`, the text encoder's card is preferred
+        (the encoder serves both from there), then the one with the most room. Returns whether a
+        copy is on the card asked for (or, without one, whether there are now two).
         """
         import torch
 
-        if len(self.denoisers) > 1:
-            return True
         requested = self._requested_device
         if (
             not self.denoisers
@@ -563,15 +565,23 @@ class PackagedImagePipeline:
             or torch.cuda.device_count() < 2
         ):
             return False
-        main = self.main_device
-        others = [
-            torch.device("cuda", index)
-            for index in range(torch.cuda.device_count())
-            if index != main.index
-        ]
-        # The card that holds the text encoder first: the encoder serves both from there.
-        others.sort(key=lambda card: (card != self.text_device, -self._free(card)))
-        target = others[0]
+        if target is None:
+            if len(self.denoisers) > 1:
+                return True
+            main = self.main_device
+            others = [
+                torch.device("cuda", index)
+                for index in range(torch.cuda.device_count())
+                if index != main.index
+            ]
+            others.sort(key=lambda card: (card != self.text_device, -self._free(card)))
+            target = others[0]
+        else:
+            target = torch.device(target)
+            if target.type != "cuda" or target.index is None or target.index >= torch.cuda.device_count():
+                return False
+            if any(d.device == target for d in self.denoisers):
+                return True
         # What the card's allocator keeps cached from earlier decodes is room too.
         with torch.cuda.device(target):
             torch.cuda.empty_cache()
@@ -581,7 +591,24 @@ class PackagedImagePipeline:
             denoiser = self._build_denoiser(target)
             self._lora.attach_to(denoiser.transformer)
             self.denoisers.append(denoiser)
+        self.timings["copy_s"] = self.timings.get("copy_s", 0.0)
         return True
+
+    def place_copies(self, cuda_cards: Any) -> list[int]:
+        """A transformer copy on every card of `cuda_cards` that holds none and has the room
+        (`add_denoiser`), so a request's preference can be honoured; the cards that got or had
+        one. A card without the room is left alone, and the image runs on the main card."""
+        import time
+
+        placed: list[int] = []
+        for index in self.card_order(cuda_cards):
+            start = time.perf_counter()
+            had = any(d.device.type == "cuda" and d.device.index == index for d in self.denoisers)
+            if had or self.add_denoiser(f"cuda:{index}"):
+                placed.append(index)
+                if not had:
+                    self.timings["copy_s"] = time.perf_counter() - start
+        return placed
 
     def drop_extra_denoisers(self) -> None:
         from . import packed_weights as pw
@@ -927,10 +954,14 @@ class PackagedImagePipeline:
         callback_on_step_end: Any = None,
         image_strength: float | None = None,
         cuda_cards: Any = None,
+        cuda_cards_place: bool = False,
     ) -> Any:
         # The parameters are spelled out: the backend reads them to pass progress callbacks.
-        # `cuda_cards`: the caller's card preference (`pick_denoiser`).
+        # `cuda_cards`: the caller's card preference (`pick_denoiser`); with `cuda_cards_place`
+        # a preferred card without a transformer copy gets one when it has the room.
         self._ensure_placed()
+        if cuda_cards_place and cuda_cards is not None:
+            self.place_copies(cuda_cards)
         kwargs = {
             "prompt": prompt,
             "negative_prompt": negative_prompt,
