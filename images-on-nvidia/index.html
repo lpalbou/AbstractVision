@@ -965,8 +965,21 @@ transformer on the first: nothing is loaded or released between images, loading 
 card holds more than 11.4 GiB, where one card alone comes within 2 GiB of its limit.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>FLUX.2 [klein] 9B</strong> packages are gated on Hugging Face. The pipeline carries the 9B dimensions;
-  the timings on this page are from the 4B package.</li>
+<li><strong>FLUX.2 [klein] 9B</strong> packages are gated on Hugging Face. Since 0.3.42 the 9B and Base packages
+  (<code>AbstractFramework/flux.2-klein-9b-8bit</code>, <code>-base-4b-8bit</code>, <code>-base-9b-8bit</code> and their <code>-4bit</code>
+  ones) are listed for the Diffusers engine on NVIDIA cards as the 4B ones are, read by the same
+  pipeline; the timings on this page are from the 4B package.</li>
+<li><strong>The publisher's FP8 transformers.</strong> Where Black Forest Labs release an FP8 transformer beside a
+  16-bit snapshot (<code>black-forest-labs/FLUX.2-klein-9b-fp8</code>, <code>FLUX.2-klein-9b-kv-fp8</code>,
+  <code>FLUX.2-klein-base-4b-fp8</code>, <code>FLUX.2-klein-base-9b-fp8</code>, <code>FLUX.1-dev-FP8</code>), the Diffusers backend
+  loads it: <code>abstractvision download black-forest-labs/FLUX.2-klein-9b-fp8</code> fetches the single
+  FP8 file and the snapshot's text encoder, VAE, tokenizer and scheduler (never its 16-bit
+  transformer, 17 GB for the 9B), and a run with that repository as the model id builds the
+  snapshot's pipeline around the transformer read from the single file against the snapshot's
+  transformer config, with the weights kept in FP8 storage and computed in bfloat16 (Diffusers'
+  layerwise casting), so the 9B transformer costs 8.8 GB instead of 17. The model name
+  (<code>flux2-klein-9b</code>) selects our own 8-bit package; the FP8 repository id selects the component. These repositories are gated and the 9B ones carry the FLUX
+  Non-Commercial License. Not timed on this page yet.</li>
 <li><strong>Widths.</strong> The timings are from the 8-bit packages. The <code>-4bit</code> packages and the base (guided)
   FLUX.2 [klein] packages run the same code and were not timed.</li>
 <li><strong>Edits.</strong> FLUX.2 [klein] edits with an image and reference images, and with <code>image_strength</code>

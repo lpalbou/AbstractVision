@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://lpalbou.github.io/abstractvision/backlog/planned/063_finish_and_publish_the_0_3_41_release/">
+        <link rel="canonical" href="https://lpalbou.github.io/abstractvision/backlog/completed/063_finish_and_publish_the_0_3_41_release/">
       
       
       
@@ -782,15 +782,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#report-fill-only-when-completed" class="md-nav__link">
+  <a href="#report" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Report (fill only when completed)
+        Report
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Report (fill only when completed)">
+    <nav class="md-nav" aria-label="Report">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -844,7 +844,8 @@
 
 <h2 id="task-063-finish-and-publish-the-0341-release">Task 063: Finish and publish the 0.3.41 release<a class="headerlink" href="#task-063-finish-and-publish-the-0341-release" title="Permanent link">&para;</a></h2>
 <p><strong>Date</strong>: 2026-12-17<br />
-<strong>Status</strong>: Planned<br />
+<strong>Status</strong>: Completed<br />
+<strong>Completed</strong>: 2026-12-19<br />
 <strong>Priority</strong>: P0  </p>
 <hr />
 <h2 id="main-goals">Main goals<a class="headerlink" href="#main-goals" title="Permanent link">&para;</a></h2>
@@ -1006,9 +1007,24 @@ with <code>git fetch</code> and <code>https://pypi.org/pypi/abstractvision/json<
   Diffusers job 484 tests, OK.</li>
 </ul>
 <hr />
-<h2 id="report-fill-only-when-completed">Report (fill only when completed)<a class="headerlink" href="#report-fill-only-when-completed" title="Permanent link">&para;</a></h2>
+<h2 id="report">Report<a class="headerlink" href="#report" title="Permanent link">&para;</a></h2>
 <h3 id="summary">Summary<a class="headerlink" href="#summary" title="Permanent link">&para;</a></h3>
+<p>AbstractVision 0.3.41 is published: pull request #7 (<code>release/0.3.41</code>, commit <code>f7b91c7</code>) merged into <code>main</code> as
+<code>5f0fdc8</code>, tag <code>v0.3.41</code> on that commit, release run 50474587303 green through every job (base tests on Python 3.9 to
+3.13, Diffusers backend tests, docs, build, publish to PyPI, verify, GitHub release, docs deployment). The wheel and
+the sdist are on PyPI and attached to https://github.com/lpalbou/AbstractVision/releases/tag/v0.3.41.</p>
+<p>The root <code>abstractframework</code> package still pins 0.3.40: a user of the one-line installer receives 0.3.41 with the
+next framework release, which is the operator's.</p>
 <h3 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Every check of the pull request passed (8 jobs); the guard <code>gh pr checks 7 | awk -F'\t' '{print $2}' | sort -u</code>
+  printed <code>pass</code> alone before the merge.</li>
+<li><code>pypi_visibility_gate.py abstractvision==0.3.41</code>: visible.</li>
+<li>Before the push, on the final tree: the Linux jobs in containers (1482, 1482 and 484 tests, OK) and the Windows
+  full suite on two GeForce RTX 5070 Ti (1618 tests, failing exactly the 476 tests 0.3.40 fails there, none new);
+  see "Progress".</li>
+<li>Nothing from the local test harness and no generated image or video is in the repository.</li>
+</ul>
 
 
 
