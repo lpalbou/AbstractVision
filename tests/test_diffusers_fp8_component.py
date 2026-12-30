@@ -4,8 +4,8 @@ Black Forest Labs publish FLUX.2 [klein] 9B as an FP8 single-file transformer be
 snapshot (`black-forest-labs/FLUX.2-klein-9b-fp8`: no model_index.json, no pipeline). The catalog
 listed it as a `diffusers-component` the Diffusers engine could not select or load. Now:
 
-  1. the Diffusers engine selects it, by its repository id or by the model name with `--bits 8`,
-     while the model name alone still selects the 16-bit snapshot;
+  1. the Diffusers engine selects it by its repository id, while the model name keeps our own
+     8-bit package (the 9B and Base packages are listed for NVIDIA cards since 0.3.42);
   2. its download fetches the upstream repository's other parts (text encoder, VAE, tokenizer,
      scheduler), never the 16-bit transformer folder nor the root single-file checkpoint;
   3. the backend loads it with the upstream transformer's class from the single file, against the
@@ -36,9 +36,11 @@ class SelectionTests(unittest.TestCase):
             self.assertTrue(md.preset_engine_serves("diffusers", None))
             chosen = md.select_download_preset(FP8, engine="diffusers")
             self.assertEqual((chosen.repo_id, chosen.engine, chosen.target), (FP8, "diffusers-component", "fp8"))
-            self.assertEqual(md.select_download_preset("flux2-klein-9b", engine="diffusers", bits=8).repo_id, FP8)
-            # The model name alone keeps the 16-bit snapshot: the component is a precision one asks for.
-            self.assertEqual(md.select_download_preset("flux2-klein-9b", engine="diffusers").repo_id, BASE)
+            # The model name, with or without --bits 8, keeps our own 8-bit package (listed for NVIDIA
+            # cards since 0.3.42): the vendor's component is what its own repository id selects.
+            package = "AbstractFramework/flux.2-klein-9b-8bit"
+            self.assertEqual(md.select_download_preset("flux2-klein-9b", engine="diffusers", bits=8).repo_id, package)
+            self.assertEqual(md.select_download_preset("flux2-klein-9b", engine="diffusers").repo_id, package)
             self.assertEqual(md.download_command(FP8, engine="diffusers"), f"abstractvision download {FP8}")
             self.assertIn("fp8", md.catalog_target_scope(target="auto", engine="diffusers"))
             listed = {p.repo_id for p in md.model_presets(target="auto", engine="diffusers", include_non_8bit=True,

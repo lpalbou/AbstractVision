@@ -7,14 +7,19 @@
 - **The publisher's FP8 transformers on the Diffusers backend.** The catalog listed Black Forest
   Labs' FP8 side artifacts (`black-forest-labs/FLUX.2-klein-9b-fp8` and the 9B KV, Base 4B, Base
   9B and FLUX.1 dev ones) as Diffusers components the Diffusers engine could neither select nor
-  load. Now the Diffusers engine selects them (`abstractvision download <repo>`, or the model name
-  with `--bits 8`; the model name alone keeps the 16-bit snapshot), their download brings the
+  load. Now the Diffusers engine selects them by their repository id (`abstractvision download
+  <repo>`), their download brings the
   upstream snapshot's text encoder, VAE, tokenizer and scheduler without its 16-bit transformer,
   and the backend loads the transformer from the single FP8 file with the upstream transformer's
   class against the upstream config, kept in FP8 storage and computed in the pipeline's dtype
   (Diffusers' layerwise casting), inside the upstream pipeline. An upstream snapshot id never
   selects its FP8 component. `model_downloads.preset_engine_serves` and
   `upstream_component_patterns` are the two new names hosts read.
+- **The FLUX.2 [klein] 9B and Base packages on NVIDIA cards.** `AbstractFramework/flux.2-klein-9b-8bit`,
+  `-9b-4bit`, `-base-4b-8bit`, `-base-4b-4bit`, `-base-9b-8bit` and `-base-9b-4bit` are listed for
+  the Diffusers engine on the `cuda` profile as the 4B packages were in 0.3.41: `flux2_torch` reads
+  every size from the same files. A model name selects the 8-bit package there (0.3.41: the GGUF for
+  stable-diffusion.cpp); the GGUF stays reachable by its own name. The 9B packages are gated.
 
 ## 0.3.41 - 2026-12-17
 

@@ -1047,12 +1047,37 @@
         },
         {
           "key": "flux2-klein-base-4b",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 4,
+          "repo_id": "AbstractFramework/flux.2-klein-base-4b-4bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "The AbstractFramework 4-bit package, read by the Diffusers backend's own PyTorch pipeline on NVIDIA cards (flux2_torch).",
+          "profiles": [
+            "cuda"
+          ]
+        },
+        {
+          "key": "flux2-klein-base-4b",
           "engine": "mlx-gen",
           "target": "mlx",
           "bits": 8,
           "repo_id": "AbstractFramework/flux.2-klein-base-4b-8bit",
           "source": "abstractframework-mlx-gen",
           "notes": "AbstractFramework MLX-Gen prepared q8 folder. Prefer when quality is paramount."
+        },
+        {
+          "key": "flux2-klein-base-4b",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 8,
+          "repo_id": "AbstractFramework/flux.2-klein-base-4b-8bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "The AbstractFramework 8-bit package, read by the Diffusers backend's own PyTorch pipeline on NVIDIA cards (flux2_torch). Recommended on NVIDIA cards: a model name selects it there.",
+          "recommended": true,
+          "profiles": [
+            "cuda"
+          ]
         },
         {
           "key": "flux2-klein-base-4b",
@@ -1191,6 +1216,19 @@
         },
         {
           "key": "flux2-klein-9b",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 4,
+          "repo_id": "AbstractFramework/flux.2-klein-9b-4bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "The AbstractFramework 4-bit package, read by the Diffusers backend's own PyTorch pipeline on NVIDIA cards (flux2_torch).",
+          "gated": true,
+          "profiles": [
+            "cuda"
+          ]
+        },
+        {
+          "key": "flux2-klein-9b",
           "engine": "mlx-gen",
           "target": "mlx",
           "bits": 8,
@@ -1198,6 +1236,20 @@
           "source": "abstractframework-mlx-gen",
           "notes": "AbstractFramework MLX-Gen prepared q8 folder. Prefer when quality is paramount.",
           "gated": true
+        },
+        {
+          "key": "flux2-klein-9b",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 8,
+          "repo_id": "AbstractFramework/flux.2-klein-9b-8bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "The AbstractFramework 8-bit package, read by the Diffusers backend's own PyTorch pipeline on NVIDIA cards (flux2_torch). Recommended on NVIDIA cards: a model name selects it there.",
+          "recommended": true,
+          "gated": true,
+          "profiles": [
+            "cuda"
+          ]
         },
         {
           "key": "flux2-klein-9b",
@@ -1346,6 +1398,19 @@
         },
         {
           "key": "flux2-klein-base-9b",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 4,
+          "repo_id": "AbstractFramework/flux.2-klein-base-9b-4bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "The AbstractFramework 4-bit package, read by the Diffusers backend's own PyTorch pipeline on NVIDIA cards (flux2_torch).",
+          "gated": true,
+          "profiles": [
+            "cuda"
+          ]
+        },
+        {
+          "key": "flux2-klein-base-9b",
           "engine": "mlx-gen",
           "target": "mlx",
           "bits": 8,
@@ -1353,6 +1418,20 @@
           "source": "abstractframework-mlx-gen",
           "notes": "AbstractFramework MLX-Gen prepared q8 folder. Prefer when quality is paramount.",
           "gated": true
+        },
+        {
+          "key": "flux2-klein-base-9b",
+          "engine": "diffusers",
+          "target": "diffusers",
+          "bits": 8,
+          "repo_id": "AbstractFramework/flux.2-klein-base-9b-8bit",
+          "source": "abstractframework-mlx-gen",
+          "notes": "The AbstractFramework 8-bit package, read by the Diffusers backend's own PyTorch pipeline on NVIDIA cards (flux2_torch). Recommended on NVIDIA cards: a model name selects it there.",
+          "recommended": true,
+          "gated": true,
+          "profiles": [
+            "cuda"
+          ]
         },
         {
           "key": "flux2-klein-base-9b",
