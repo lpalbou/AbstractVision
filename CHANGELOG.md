@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.3.42 - unreleased
+## 0.3.43 - unreleased
+
+### Fixed
+
+- **An image run on the Diffusers backend reports its phases and steps.** Event callbacks
+  (`on_progress` and its aliases in a request's `extra`) heard nothing from an image request on
+  this backend: a host saw the model load and then the finished image, with the prompt encoding,
+  every denoising step and the decode unreported (video requests reported them since 0.3.41).
+  `generate_image` and `edit_image` now deliver what the video pipelines deliver, as
+  `VideoProgressEvent`s with the request's task: `start` before the prompt is encoded, `denoise`
+  after each step with `step` and `total_steps`, `decode` when the last step is done. Step
+  callbacks (`generate_image_with_progress`, `_step_progress_callback` in `extra`) hear the steps
+  as before, now also when an event callback is given. Measured on a GeForce RTX 5070 Ti with
+  `AbstractFramework/flux.2-klein-4b-8bit` at 1024x1024, 4 steps: the model loaded, an image takes
+  3.3 s, of which the steps are 1.6 s; a host that imports this package's stack ahead of its first
+  run (torch, diffusers with peft, transformers: 18 s on Windows) pays the weights and the steps
+  only.
+
+## 0.3.42 - 2026-12-30
 
 ### New
 

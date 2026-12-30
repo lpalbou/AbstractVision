@@ -449,7 +449,10 @@ MLX-Gen's [Wan prompt encoding](https://github.com/lpalbou/mlx-gen/blob/main/doc
 For MLX-Gen, `on_progress` receives an `abstractvision.VideoProgressEvent`.
 Image generation/editing/upscaling events carry `phase`, `step`, `total_steps`,
 and denoise-step `progress`. Wan video events add `frame`, `total_frames`, and
-`frame_progress`. The lower-level `backend.generate_image_with_progress(...)`,
+`frame_progress`. On the Diffusers backend an image request's events (since 0.3.43) and a
+video request's (since 0.3.41) are the same type with the request's `task`: `start` before
+the prompt is encoded, `denoise` after each step, `decode` when the last step is done; the
+backend's own video pipelines add their loads and `generated`. The lower-level `backend.generate_image_with_progress(...)`,
 `backend.edit_image_with_progress(...)`, `backend.upscale_image_with_progress(...)`,
 `backend.generate_video_with_progress(...)`, and
 `backend.image_to_video_with_progress(...)` methods keep the existing
