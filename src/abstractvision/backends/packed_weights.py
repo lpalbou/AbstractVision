@@ -476,6 +476,26 @@ class PackedLinear(nn.Module):
         return F.linear(x, weight, bias)
 
 
+class DeltaLinear(nn.Linear):
+    """A dense linear layer that adds low-rank adapters to its result.
+
+    A package stores its small layers whole (and a 16-bit package every layer); `pack_modules`
+    gives those this class in place, so an adapter attaches to them as to a packed layer
+    (`deltas`, the same `LowRankDelta`): the output gains `scale * (x @ down.T) @ up.T`, and the
+    stored weight never changes.
+    """
+
+    deltas: list[LowRankDelta]
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = F.linear(x, self.weight, self.bias)
+        for delta in self.__dict__.get("deltas") or ():
+            down = delta.down.to(x.dtype)
+            up = delta.up.to(x.dtype)
+            out = out + F.linear(F.linear(x, down), up) * delta.scale
+        return out
+
+
 class PackedEmbedding(nn.Module):
     """An embedding table kept packed (on any device); only the rows a call reads are rebuilt."""
 

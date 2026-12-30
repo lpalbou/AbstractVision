@@ -1,6 +1,61 @@
 # Changelog
 
-## 0.3.43 - unreleased
+## 0.3.44 - unreleased
+
+### New
+
+- **LoRA adapters on the packaged image pipelines.** The AbstractFramework packages of FLUX.2
+  [klein] (8-bit, 4-bit and 16-bit alike), Z-Image and ERNIE-Image take `lora_adapters` on the
+  Diffusers backend, where 0.3.43 refused them ("not supported yet"). A packed layer rebuilds
+  its weight for the length of a call and adds low-rank deltas then; the dense layers a package
+  stores whole gain the same hook (`packed_weights.DeltaLinear`), so an adapter is attached as
+  deltas and taken off by forgetting them: no stored weight changes, a scale per adapter,
+  another set between two images costs a read of the file, the set follows a release and a
+  second card's copy (`backends/packaged_lora.py`). Files in the Diffusers spelling are read
+  as they are; FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' own converters;
+  the alpha comes from the file (`.alpha` tensors or the PEFT metadata Diffusers writes). LoKr
+  and DoRA files, an adapter made for another model and one with other widths are refused
+  before any delta changes, with the reason. On the CPU miniature the 16-bit package with an
+  adapter gives the vendor pipeline's image with the same adapter through PEFT. Measured on a
+  GeForce RTX 5070 Ti with the FLUX.2 [klein] 4B 8-bit package at 1024x1024, 4 steps: a step
+  costs the same with an adapter (3.4 s an image against 3.3), and the plain image comes back
+  bit-identical after the adapter is taken off.
+- **A card preference per request on two cards.** `extra={"cuda_cards": [1, 0]}` (CUDA indices
+  in order of preference) runs the image on the first listed card that holds a transformer copy
+  (the main card always does, a second card does when `parallel_images` placed one); a card
+  holding none is skipped, an index that is not a card is ignored, and a preference never loads
+  or moves anything. `extra={"parallel_images": true}` on a batch (`generate_images`) fans its
+  images one per card when a copy fits. Vendor pipelines ignore both.
+- **The placement in every image's metadata, and `HuggingFaceDiffusersVisionBackend.placement()`.**
+  Beside `timings`, a package pipeline's asset carries `placement`: `transformer` (the card of
+  the image's steps), `text_encoder` and `text_resident`, `vae`, `decode` (the card the decode
+  ran on) and `decode_tiled`, `denoisers` (every card with a transformer copy), `cards`. The
+  backend's `placement()` answers the same for the loaded pipeline without loading anything.
+
+### Fixed
+
+- **A second large image no longer runs out of memory in the decode.** On two cards the
+  autoencoder sits beside the text encoder on the second card; the decode is the largest
+  allocation of an image, and a second run found that card's room cut into cached fragments no
+  block fit. Measured on two 16 GiB cards with the FLUX.2 [klein] 9B 8-bit package at 1536x2048:
+  the first image decoded, the second ran out with 1 GiB free at device level and the rest cached.
+  Now the autoencoder's card hands its cache back before every decode, a decode that still runs
+  out is done again in tiles on the same card (Diffusers' `enable_tiling`, blended overlaps; 4.3 s
+  against 2.2 s in one piece at that size, `decode_tiled` true in the placement), and after a
+  second failure on another card with room, on a copy of the autoencoder; when the autoencoder's
+  card is short of the decode's room from the start and another card has it, the decode goes
+  there directly. An image is no longer lost after its steps.
+- **An adapter on a CPU-offloaded vendor pipeline stays on.** `_apply_loras` fused the adapter
+  into the module weights and dropped it; under sequential or model CPU offload the forward uses
+  the copies accelerate's hooks bring to the card, which the fuse never reached, so the adapter
+  changed nothing. The adapter modules now stay attached and active under offload (fused only
+  when the pipeline is on the card).
+- **PyTorch's expandable-segments allocator is not for Windows.** Measured with torch 2.14.1+cu130
+  on a WDDM driver: `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` fails the first decode with
+  "CUDA driver error: device not ready" and the process with an allocator assertion afterwards.
+  The NVIDIA images page says so; hosts should not set it there.
+
+## 0.3.43 - 2026-12-30
 
 ### Fixed
 

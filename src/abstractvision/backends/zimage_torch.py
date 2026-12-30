@@ -464,6 +464,6 @@ class ZImageTorchPipeline(PackagedImagePipeline):
         config = self.VAE_CONFIG
         latents = to_device(latents, d.vae_device).to(torch.float32)
         latents = latents / config["scaling_factor"] + config["shift_factor"]
-        pixels = d.vae.decode(latents, return_dict=False)[0]
+        pixels = self.decode_latents(d, latents)
         pixels = ((pixels.float() / 2 + 0.5).clamp(0, 1) * 255).round().to(torch.uint8)
         return Image.fromarray(pixels[0].permute(1, 2, 0).cpu().numpy())

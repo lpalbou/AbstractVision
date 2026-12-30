@@ -651,6 +651,14 @@ edit = torch_vm.edit_image(
   distillation extract, LoKr or DoRA, the flat kohya layout, among others) raises
   `CapabilityNotSupportedError(field="lora_adapters")` with the reason. The layouts, how `scale` and alpha combine,
   and the cost of changing adapters: [Getting started](getting-started.md#lora-adapters).
+- On the Diffusers backend the AbstractFramework packages (FLUX.2 [klein] at every width, Z-Image, ERNIE-Image)
+  take `lora_adapters` too since 0.3.44: attached as low-rank deltas the packed layers add to their rebuilt
+  weights, never merged, so 8-bit and 4-bit packages take them as a 16-bit one does; the Diffusers spelling as
+  it is, FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' converters; LoKr and DoRA refused.
+  Two cards: `extra={"cuda_cards": [1, 0]}` prefers a card that holds a transformer copy, a batch with
+  `extra={"parallel_images": True}` fans out one image per card when a copy fits, and each image's metadata
+  carries `placement` (the card of the steps, the prompt, the autoencoder and the decode, whether the decode
+  tiled) beside `timings`: [Images on NVIDIA](images-on-nvidia.md#what-two-cards-do).
 - MLX-Gen takes load-time `quantize` and `memory_mode="low"`; the Diffusers pipeline lists `"default"` and `"low"`
   on CUDA (model CPU offload, one network on the GPU at a time): a request for `"lowest"` is refused before anything
   loads, and a process-wide `"lowest"` runs as `"low"`.

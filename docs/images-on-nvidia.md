@@ -76,6 +76,42 @@ shorten an image. With two cards the text encoder and the autoencoder sit on the
 transformer on the first: nothing is loaded or released between images, loading is shorter, and no
 card holds more than 11.4 GiB, where one card alone comes within 2 GiB of its limit.
 
+**The decode on a second card (0.3.44).** The decode is the largest allocation of an image, in
+float32, and on two cards it runs on the text encoder's card. Before every decode that card
+hands back the blocks its allocator cached (the text encoder's forward and the previous decode
+cache other sizes, and a second run otherwise finds the room cut into fragments no block fits:
+measured with the 9B 8-bit package at 1536x2048, the first image decoded and the second ran out
+with 1 GiB free at device level). A decode that still runs out is done again in tiles on the same
+card (4.3 s against 2.2 s in one piece at that size), and after a second failure on another card
+with room; when the autoencoder's card is short of the decode's room from the start and another
+card has it, the decode goes there directly on a copy of the autoencoder. The image's metadata
+says what happened: `placement.decode` is the card, `placement.decode_tiled` whether it tiled.
+
+**Which card, per request (0.3.44).** `extra={"cuda_cards": [1, 0]}` lists CUDA indices in order
+of preference; the image runs on the first that holds a transformer copy. The main card always
+does; a second card does when a batch was fanned out with `extra={"parallel_images": true}`
+(`generate_images`), which places a copy there when it fits beside the card's other tenants (a 4B
+transformer fits beside the text encoder on a 16 GB card, a 9B does not). A preference never loads
+or moves a copy. The metadata's `placement` block names the card of the steps (`transformer`),
+of the prompt (`text_encoder`), of the autoencoder (`vae`), of the decode, and every card with a
+copy (`denoisers`); `HuggingFaceDiffusersVisionBackend.placement()` answers the same for the
+loaded pipeline without loading anything.
+
+**Not on Windows: PyTorch's expandable segments.** `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+is PyTorch's answer to allocator fragmentation on Linux; on a Windows WDDM driver (torch
+2.14.1+cu130, two GeForce RTX 5070 Ti) it fails the first decode with "CUDA driver error: device
+not ready" and the process with an allocator assertion afterwards. Leave the allocator at its
+default there.
+
+**LoRA adapters on the packages (0.3.44).** The FLUX.2 [klein], Z-Image and ERNIE-Image packages
+take `lora_adapters` at every width, 8-bit and 4-bit included: a packed layer rebuilds its weight
+for the length of a call and adds the adapter's low-rank deltas then, the dense layers a package
+stores whole do the same, and nothing stored changes. Files in the Diffusers spelling are read as
+they are, FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' own converters. An
+adapter costs a read of its file when the set changes and nothing per step (measured on the 4B
+8-bit package at 1024x1024: 3.4 s an image with an adapter, 3.3 without); the same set again is
+no work, an empty set takes it off, and the set follows a release and a second card's copy.
+
 ## Limits
 
 - **FLUX.2 [klein] 9B** packages are gated on Hugging Face. Since 0.3.42 the 9B and Base packages
@@ -114,7 +150,8 @@ card holds more than 11.4 GiB, where one card alone comes within 2 GiB of its li
 - **Seeds.** The package routes draw their initial noise on the processor, so a seed gives the same
   image on every card; the vendor pipelines draw it on the GPU, so one seed gives unrelated images
   on the two routes.
-- **LoRA adapters** are refused on these pipelines.
+- **LoRA adapters** attach to the FLUX.2 [klein], Z-Image and ERNIE-Image packages since 0.3.44
+  ([What two cards do](#what-two-cards-do)); SeedVR2 takes none.
 - **One 16 GB card** comes within 2 GiB of its limit with FLUX.2 [klein] 4B, Z-Image Turbo and
   ERNIE-Image Turbo at 1024x1024 and with SeedVR2 at 2048x2048; `memory_mode="low"` releases the text
   encoder after each new prompt.
