@@ -14,15 +14,34 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # the processor-only CI job; these tests skip there
+    np = None
 
 from abstractvision.backends import flux2_package as fp
-from abstractvision.backends import packed_weights as pw
-from abstractvision.backends.packaged_image_torch import Denoiser
 from abstractvision.backends.packaged_lora import PackageLora, convert_flux2_lora_state_dict
 from abstractvision.errors import CapabilityNotSupportedError
 
 
+def _has_runtime() -> bool:
+    try:
+        import diffusers  # noqa: F401
+        import peft  # noqa: F401
+        import torch  # noqa: F401
+        import transformers  # noqa: F401
+
+        return hasattr(diffusers, "Flux2KleinPipeline") and hasattr(transformers, "Qwen3Model")
+    except Exception:
+        return False
+
+
+if _has_runtime():
+    from abstractvision.backends import packed_weights as pw
+    from abstractvision.backends.packaged_image_torch import Denoiser
+
+
+@unittest.skipUnless(_has_runtime(), "diffusers with FLUX.2, transformers with Qwen3 and peft needed")
 class TinyModelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
