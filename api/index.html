@@ -1952,6 +1952,14 @@ engine details: <a href="../reference/backends/#flux3-image-klein-a-pipeline-of-
   distillation extract, LoKr or DoRA, the flat kohya layout, among others) raises
   <code>CapabilityNotSupportedError(field="lora_adapters")</code> with the reason. The layouts, how <code>scale</code> and alpha combine,
   and the cost of changing adapters: <a href="../getting-started/#lora-adapters">Getting started</a>.</li>
+<li>On the Diffusers backend the AbstractFramework packages (FLUX.2 [klein] at every width, Z-Image, ERNIE-Image)
+  take <code>lora_adapters</code> too since 0.3.44: attached as low-rank deltas the packed layers add to their rebuilt
+  weights, never merged, so 8-bit and 4-bit packages take them as a 16-bit one does; the Diffusers spelling as
+  it is, FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' converters; LoKr and DoRA refused.
+  Two cards: <code>extra={"cuda_cards": [1, 0]}</code> prefers a card that holds a transformer copy, a batch with
+  <code>extra={"parallel_images": True}</code> fans out one image per card when a copy fits, and each image's metadata
+  carries <code>placement</code> (the card of the steps, the prompt, the autoencoder and the decode, whether the decode
+  tiled) beside <code>timings</code>: <a href="../images-on-nvidia/#what-two-cards-do">Images on NVIDIA</a>.</li>
 <li>MLX-Gen takes load-time <code>quantize</code> and <code>memory_mode="low"</code>; the Diffusers pipeline lists <code>"default"</code> and <code>"low"</code>
   on CUDA (model CPU offload, one network on the GPU at a time): a request for <code>"lowest"</code> is refused before anything
   loads, and a process-wide <code>"lowest"</code> runs as <code>"low"</code>.</li>
