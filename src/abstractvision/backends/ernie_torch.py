@@ -446,6 +446,6 @@ class ErnieTorchPipeline(PackagedImagePipeline):
         b, c, h, w = latents.shape
         latents = latents.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3)
         latents = latents.reshape(b, c // 4, h * 2, w * 2)
-        pixels = d.vae.decode(latents, return_dict=False)[0]
+        pixels = self.decode_latents(d, latents)
         pixels = ((pixels.float() / 2 + 0.5).clamp(0, 1) * 255).round().to(torch.uint8)
         return Image.fromarray(pixels[0].permute(1, 2, 0).cpu().numpy())

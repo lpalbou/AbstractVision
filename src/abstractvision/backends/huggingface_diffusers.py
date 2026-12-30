@@ -688,6 +688,10 @@ def _looks_like_dtype_mismatch_error(e: Exception) -> bool:
 
 
 _INTERNAL_EXTRA_KEYS = {
+    # Card choices for the pipelines of our own (`PackagedImagePipeline.pick_denoiser`,
+    # `generate_many`): read here, never forwarded to a vendor pipeline.
+    "cuda_cards",
+    "parallel_images",
     # LoRA plumbing: parsed and applied by AbstractVision, should not reach Diffusers pipelines.
     "loras",
     "loras_json",
@@ -926,6 +930,33 @@ def _pipe_compute_device(pipe: Any) -> Any:
         if device is not None:
             return device
     return getattr(pipe, "device", None)
+
+
+def _own_pipeline_facts(pipe: Any) -> Dict[str, Any]:
+    """What a pipeline of our own records about a run, for the asset's metadata: its `timings`
+    (numbers and strings) and its `placement` (which card holds what, where the decode ran:
+    `PackagedImagePipeline.placement`). Empty for a vendor pipeline."""
+    facts: Dict[str, Any] = {}
+    timings = getattr(pipe, "timings", None)
+    if isinstance(timings, dict):
+        facts["timings"] = {
+            key: value for key, value in timings.items() if isinstance(value, (int, float, str))
+        }
+    placement = getattr(pipe, "placement", None)
+    if callable(placement):
+        try:
+            facts["placement"] = placement()
+        except Exception:
+            pass
+    return facts
+
+
+def _own_pipeline_card_kwargs(pipe: Any, extra: Any) -> Dict[str, Any]:
+    """The card preference of a request (`extra["cuda_cards"]`) as the call argument a pipeline
+    of our own takes; nothing for a vendor pipeline or without a preference."""
+    if not _pipe_is_own(pipe) or not isinstance(extra, dict) or extra.get("cuda_cards") is None:
+        return {}
+    return {"cuda_cards": extra.get("cuda_cards")}
 
 
 def _pipe_is_own(pipe: Any) -> bool:
@@ -2447,6 +2478,16 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 except Exception:
                     pass
 
+            # Fused into the weights, then the adapter modules dropped: the steps pay nothing
+            # for the adapter. Not under CPU offload: there the weights the forward uses are
+            # the copies accelerate's hooks keep and bring to the card, and a fuse writes to
+            # the module's placeholder, which nothing reads (measured: an adapter on a streamed
+            # 16-bit transformer changed the image by nothing). The adapter modules stay
+            # attached and active there (`set_adapters` above), under the same hooks.
+            if _pipe_cpu_offload_mode(pipe):
+                self._fused_lora_signature[kind] = new_sig
+                return new_sig, loras
+
             if hasattr(pipe, "fuse_lora"):
                 try:
                     pipe.fuse_lora()
@@ -3458,6 +3499,18 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
             _maybe_enable_video_pipeline_memory_savers(pipe)
         self._set_pipeline(kind, pipe)
         return pipe
+
+    def placement(self) -> Optional[Dict[str, Any]]:
+        """Which card holds what for the loaded image pipeline of our own, without loading
+        anything (`PackagedImagePipeline.placement`): None when no such pipeline is loaded."""
+        for kind in ("t2i", "i2i"):
+            pipe = self._pipelines.get(kind)
+            if pipe is not None and callable(getattr(pipe, "placement", None)):
+                try:
+                    return pipe.placement()
+                except Exception:
+                    return None
+        return None
 
     def _own_pipeline_class(self) -> Optional[type[Flux3TorchPipeline]]:
         """The pipeline of our own that runs the configured model, or None for a vendor pipeline.
@@ -5075,8 +5128,14 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 if generator is not None:
                     call["generator"] = generator
                 calls.append(call)
+            extra = prepared[0][0].extra if isinstance(prepared[0][0].extra, dict) else {}
+            many: Dict[str, Any] = {}
+            if extra.get("parallel_images") is not None:
+                many["parallel"] = bool(extra["parallel_images"])
+            if extra.get("cuda_cards") is not None:
+                many["cuda_cards"] = extra["cuda_cards"]
             try:
-                outputs = pipe.generate_many(calls)
+                outputs = pipe.generate_many(calls, **many)
             except Exception as e:
                 torch = sys.modules.get("torch")
                 if torch is not None and isinstance(e, torch.cuda.OutOfMemoryError):
@@ -5095,6 +5154,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 }
                 if lora_sig:
                     meta["lora_signature"] = lora_sig
+                meta.update(_own_pipeline_facts(pipe))
                 assets.append(
                     GeneratedAsset(
                         media_type="image",
@@ -5203,6 +5263,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 kwargs["generator"] = gen
 
             kwargs.update(_forward_extra_kwargs(request.extra, call_params=call_params))
+            kwargs.update(_own_pipeline_card_kwargs(pipe, request.extra))
             relay, progress_callback = self._image_progress(
                 request, task="text_to_image", progress_callback=progress_callback
             )
@@ -5286,6 +5347,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 pass
             # The mode this run ran with, "default" included: a host reads it, never guesses it.
             meta["memory_mode"] = memory_mode
+            if _pipe_is_own(current_pipe):
+                meta.update(_own_pipeline_facts(current_pipe))
             return GeneratedAsset(
                 media_type="image",
                 data=png,
@@ -5399,6 +5462,7 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 kwargs["generator"] = gen
 
             kwargs.update(_forward_extra_kwargs(request.extra, call_params=call_params))
+            kwargs.update(_own_pipeline_card_kwargs(pipe, request.extra))
             relay, progress_callback = self._image_progress(
                 request, task="image_to_image", progress_callback=progress_callback
             )
@@ -5483,6 +5547,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 pass
             # The mode this run ran with, "default" included: a host reads it, never guesses it.
             meta["memory_mode"] = memory_mode
+            if _pipe_is_own(current_pipe):
+                meta.update(_own_pipeline_facts(current_pipe))
             return GeneratedAsset(
                 media_type="image",
                 data=png,
@@ -5594,6 +5660,8 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 pass
             # The mode this run ran with, "default" included: a host reads it, never guesses it.
             meta["memory_mode"] = memory_mode
+            if _pipe_is_own(current_pipe):
+                meta.update(_own_pipeline_facts(current_pipe))
             return GeneratedAsset(
                 media_type="video",
                 data=mp4,

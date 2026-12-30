@@ -40,6 +40,7 @@ from .packaged_image_torch import (
     text_store_bytes,
     to_device,
 )
+from .packaged_lora import convert_flux2_lora_state_dict
 
 TRANSFORMER_CONFIG = {
     "attention_head_dim": 128,
@@ -139,6 +140,10 @@ class Flux2Package(PackageFolder):
 
 
 class Flux2TorchPipeline(PackagedImagePipeline):
+
+    # Adapter files in the kohya, PEFT and ai-toolkit spellings are read through Diffusers'
+    # own converters; the Diffusers spelling passes through (`packaged_lora`).
+    LORA_CONVERTER = staticmethod(convert_flux2_lora_state_dict)
     reference_image_limit = MAX_REFERENCES
     edit_request_options = frozenset({"image_strength"})  # the latent image-to-image route
     VAE_CONFIG = VAE_CONFIG  # the same autoencoder for every size
@@ -622,7 +627,9 @@ class Flux2TorchPipeline(PackagedImagePipeline):
         latents = to_device(tokens, d.vae_device).to(torch.float32).permute(0, 2, 1)
         latents = latents.reshape(1, 128, rows, cols) * std + mean
         latents = self._unpatchify(latents)
-        pixels = d.vae.decode(latents, return_dict=False)[0]
+        pixels = self.decode_latents(
+            d, latents, height=rows * TOKEN_PIXELS, width=cols * TOKEN_PIXELS
+        )
         pixels = ((pixels.float().clamp(-1.0, 1.0) + 1.0) * 127.5).round().to(torch.uint8)
         return Image.fromarray(pixels[0].permute(1, 2, 0).cpu().numpy())
 
