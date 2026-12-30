@@ -5105,6 +5105,36 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 )
             return assets
 
+    def _image_progress(
+        self,
+        request: Any,
+        *,
+        task: str,
+        progress_callback: Optional[Callable[[int, Optional[int]], None]],
+    ) -> Tuple[Optional[_OwnVideoProgress], Optional[Callable[[int, Optional[int]], None]]]:
+        """An image run's progress relay, and the step callback the pipeline call gets.
+
+        Event callbacks (`on_progress` and its aliases in `extra`) hear `start` before the prompt is
+        encoded, `denoise` after each step and `decode` when the last step is done, as the video
+        pipelines report; step callbacks (`progress_callback`, `_step_progress_callback` in `extra`)
+        hear the steps. Before this, an image request's event callbacks heard nothing on this
+        backend: a host saw its model load and then its finished image, with the steps unreported.
+        (None, progress_callback) when nobody listens.
+        """
+        extra = request.extra if isinstance(request.extra, dict) else {}
+        relay = _OwnVideoProgress(extra, task=task, step_callback=progress_callback, cancel_event=None)
+        if not relay.event_callbacks and not relay.step_callbacks:
+            return None, progress_callback
+        requested = int(request.steps) if request.steps else 0
+
+        def on_step(step: int, total: Optional[int]) -> None:
+            count = int(total or requested or 0)
+            relay("denoise", int(step), count)
+            if count and int(step) >= count:
+                relay("decode", count, count)
+
+        return relay, on_step
+
     def generate_image(self, request: ImageGenerationRequest) -> GeneratedAsset:
         return self.generate_image_with_progress(request, progress_callback=None)
 
@@ -5173,6 +5203,11 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 kwargs["generator"] = gen
 
             kwargs.update(_forward_extra_kwargs(request.extra, call_params=call_params))
+            relay, progress_callback = self._image_progress(
+                request, task="text_to_image", progress_callback=progress_callback
+            )
+            if relay is not None:
+                relay("start", 0, int(total_steps or 0))
 
             try:
                 call_kwargs = dict(kwargs)
@@ -5364,6 +5399,11 @@ class HuggingFaceDiffusersVisionBackend(VisionBackend):
                 kwargs["generator"] = gen
 
             kwargs.update(_forward_extra_kwargs(request.extra, call_params=call_params))
+            relay, progress_callback = self._image_progress(
+                request, task="image_to_image", progress_callback=progress_callback
+            )
+            if relay is not None:
+                relay("start", 0, int(total_steps or 0))
 
             try:
                 call_kwargs = dict(kwargs)

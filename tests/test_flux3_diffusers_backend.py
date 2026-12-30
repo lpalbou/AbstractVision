@@ -832,6 +832,32 @@ class Flux3DiffusersBackendTests(unittest.TestCase):
             )
         self.assertEqual(edits, [1])
 
+    def test_an_image_request_reports_its_phases_and_steps_to_the_event_callbacks(self):
+        # Before 0.3.43 an image request's event callbacks (`on_progress` in extra) heard nothing
+        # on this backend: a host saw the model load, then the finished image. They now hear what
+        # the video pipelines report: start, a denoise event per step, decode after the last.
+        backend, _pipeline_class, _torch = self._backend()
+        events, steps = [], []
+        backend.generate_image(ImageGenerationRequest(
+            prompt="a fox", steps=3,
+            extra={"on_progress": events.append, "_step_progress_callback": lambda step, total: steps.append((step, total))},
+        ))
+        self.assertEqual([(e.phase, e.step, e.total_steps) for e in events],
+                         [("start", 0, 3), ("denoise", 1, 3), ("denoise", 2, 3), ("denoise", 3, 3), ("decode", 3, 3)])
+        self.assertEqual({e.task for e in events}, {"text_to_image"})
+        self.assertEqual(steps, [(1, 3), (2, 3), (3, 3)])
+
+        events.clear()
+        heard = []
+        backend.edit_image_with_progress(
+            ImageEditRequest(prompt="a fox", image=b"source", steps=2, extra={"on_progress": events.append}),
+            progress_callback=lambda step, total: heard.append(step),
+        )
+        self.assertEqual([(e.phase, e.step) for e in events],
+                         [("start", 0), ("denoise", 1), ("denoise", 2), ("decode", 2)])
+        self.assertEqual({e.task for e in events}, {"image_to_image"})
+        self.assertEqual(heard, [1, 2])
+
     def test_a_cancel_event_without_a_progress_callback_still_stops_the_run(self):
         backend, _pipeline_class, _torch = self._backend()
 
