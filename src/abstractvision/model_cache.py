@@ -512,8 +512,6 @@ def hf_snapshot_is_usable(
     snapshot = _expand_path(snapshot_dir)
     if not snapshot.is_dir():
         return False
-    if reject_incomplete and hf_snapshot_has_incomplete_downloads(snapshot):
-        return False
     for requirement in required_files or ():
         if not snapshot_meets(snapshot, requirement):
             return False
@@ -521,6 +519,38 @@ def hf_snapshot_is_usable(
         return False
     if hf_snapshot_missing_indexed_weight_files(snapshot):
         return False
+    if reject_incomplete and hf_snapshot_has_incomplete_downloads(snapshot):
+        # A download that was interrupted and then completed by a later run leaves its first
+        # attempt's `.incomplete` blobs behind (huggingface_hub writes a fresh partial file per
+        # attempt). When the snapshot's weight indexes name every shard and each is present and
+        # not empty, the markers are leftovers, not a missing weight; a snapshot without such an
+        # index cannot prove itself complete, and the markers stand.
+        if not hf_snapshot_indexes_prove_completeness(snapshot):
+            return False
+    return True
+
+
+def hf_snapshot_indexes_prove_completeness(snapshot_dir: Path | str) -> bool:
+    """Whether the snapshot's `*.safetensors.index.json` files (at least one) name only shards that
+    are present and not empty: the proof that a download finished, whatever partial files an earlier
+    attempt left in the repository's blobs."""
+    snapshot = _expand_path(snapshot_dir)
+    indexes = [path for path in snapshot.rglob("*.safetensors.index.json") if path.is_file()]
+    if not indexes:
+        return False
+    if hf_snapshot_missing_indexed_weight_files(snapshot):
+        return False
+    for index in indexes:
+        try:
+            weight_map = json.loads(index.read_text(encoding="utf-8")).get("weight_map") or {}
+        except Exception:
+            return False
+        for shard in set(str(name) for name in weight_map.values()):
+            try:
+                if (index.parent / shard).stat().st_size == 0:
+                    return False
+            except OSError:
+                return False
     return True
 
 
