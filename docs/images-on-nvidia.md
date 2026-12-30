@@ -78,8 +78,21 @@ card holds more than 11.4 GiB, where one card alone comes within 2 GiB of its li
 
 ## Limits
 
-- **FLUX.2 [klein] 9B** packages are gated on Hugging Face. The pipeline carries the 9B dimensions;
-  the timings on this page are from the 4B package.
+- **FLUX.2 [klein] 9B** packages are gated on Hugging Face. Since 0.3.42 the 9B and Base packages
+  (`AbstractFramework/flux.2-klein-9b-8bit`, `-base-4b-8bit`, `-base-9b-8bit` and their `-4bit`
+  ones) are listed for the Diffusers engine on NVIDIA cards as the 4B ones are, read by the same
+  pipeline; the timings on this page are from the 4B package.
+- **The publisher's FP8 transformers.** Where Black Forest Labs release an FP8 transformer beside a
+  16-bit snapshot (`black-forest-labs/FLUX.2-klein-9b-fp8`, `FLUX.2-klein-9b-kv-fp8`,
+  `FLUX.2-klein-base-4b-fp8`, `FLUX.2-klein-base-9b-fp8`, `FLUX.1-dev-FP8`), the Diffusers backend
+  loads it: `abstractvision download black-forest-labs/FLUX.2-klein-9b-fp8` fetches the single
+  FP8 file and the snapshot's text encoder, VAE, tokenizer and scheduler (never its 16-bit
+  transformer, 17 GB for the 9B), and a run with that repository as the model id builds the
+  snapshot's pipeline around the transformer read from the single file against the snapshot's
+  transformer config, with the weights kept in FP8 storage and computed in bfloat16 (Diffusers'
+  layerwise casting), so the 9B transformer costs 8.8 GB instead of 17. The model name
+  (`flux2-klein-9b`) selects our own 8-bit package; the FP8 repository id selects the component. These repositories are gated and the 9B ones carry the FLUX
+  Non-Commercial License. Not timed on this page yet.
 - **Widths.** The timings are from the 8-bit packages. The `-4bit` packages and the base (guided)
   FLUX.2 [klein] packages run the same code and were not timed.
 - **Edits.** FLUX.2 [klein] edits with an image and reference images, and with `image_strength`

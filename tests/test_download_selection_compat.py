@@ -362,9 +362,9 @@ SELECTED_BY_0_3_36 = {
         "FLUX.2-dev": "city96/FLUX.2-dev-gguf",
         "FLUX.2-dev-gguf": "city96/FLUX.2-dev-gguf",
         "FLUX.2-klein-9b-kv-fp8": "black-forest-labs/FLUX.2-klein-9b-kv-fp8",
-        "FLUX.2-klein-base-4B": "leejet/FLUX.2-klein-base-4B-GGUF",
+        "FLUX.2-klein-base-4B": "AbstractFramework/flux.2-klein-base-4b-8bit",  # 0.3.42; 0.3.36: the GGUF
         "FLUX.2-klein-base-4b-fp8": "black-forest-labs/FLUX.2-klein-base-4b-fp8",
-        "FLUX.2-klein-base-9B": "leejet/FLUX.2-klein-base-9B-GGUF",
+        "FLUX.2-klein-base-9B": "AbstractFramework/flux.2-klein-base-9b-8bit",  # 0.3.42; 0.3.36: the GGUF
         "FLUX.2-klein-base-9b-fp8": "black-forest-labs/FLUX.2-klein-base-9b-fp8",
         "Green-Sky/SD-Turbo-GGUF": "Green-Sky/SD-Turbo-GGUF",
         "HiDream-ai/HiDream-O1-Image": "HiDream-ai/HiDream-O1-Image",
@@ -389,12 +389,12 @@ SELECTED_BY_0_3_36 = {
         "black-forest-labs/FLUX.2-dev": "city96/FLUX.2-dev-gguf",
         "black-forest-labs/FLUX.2-klein-4B": "AbstractFramework/flux.2-klein-4b-8bit",  # 0.3.41; 0.3.36: the GGUF
         "black-forest-labs/FLUX.2-klein-4b-fp8": "black-forest-labs/FLUX.2-klein-4b-fp8",
-        "black-forest-labs/FLUX.2-klein-9B": "leejet/FLUX.2-klein-9B-GGUF",
+        "black-forest-labs/FLUX.2-klein-9B": "AbstractFramework/flux.2-klein-9b-8bit",  # 0.3.42; 0.3.36: the GGUF
         "black-forest-labs/FLUX.2-klein-9b-fp8": "black-forest-labs/FLUX.2-klein-9b-fp8",
         "black-forest-labs/FLUX.2-klein-9b-kv-fp8": "black-forest-labs/FLUX.2-klein-9b-kv-fp8",
-        "black-forest-labs/FLUX.2-klein-base-4B": "leejet/FLUX.2-klein-base-4B-GGUF",
+        "black-forest-labs/FLUX.2-klein-base-4B": "AbstractFramework/flux.2-klein-base-4b-8bit",  # 0.3.42; 0.3.36: the GGUF
         "black-forest-labs/FLUX.2-klein-base-4b-fp8": "black-forest-labs/FLUX.2-klein-base-4b-fp8",
-        "black-forest-labs/FLUX.2-klein-base-9B": "leejet/FLUX.2-klein-base-9B-GGUF",
+        "black-forest-labs/FLUX.2-klein-base-9B": "AbstractFramework/flux.2-klein-base-9b-8bit",  # 0.3.42; 0.3.36: the GGUF
         "black-forest-labs/FLUX.2-klein-base-9b-fp8": "black-forest-labs/FLUX.2-klein-base-9b-fp8",
         "bonsai-image-ternary": "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
         "bonsai-image-ternary-4B-mlx-2bit": "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
@@ -412,9 +412,9 @@ SELECTED_BY_0_3_36 = {
         "flux.2-dev": "city96/FLUX.2-dev-gguf",
         "flux2-dev": "city96/FLUX.2-dev-gguf",
         "flux2-klein-4b": "AbstractFramework/flux.2-klein-4b-8bit",  # 0.3.41; 0.3.36: the GGUF
-        "flux2-klein-9b": "leejet/FLUX.2-klein-9B-GGUF",
-        "flux2-klein-base-4b": "leejet/FLUX.2-klein-base-4B-GGUF",
-        "flux2-klein-base-9b": "leejet/FLUX.2-klein-base-9B-GGUF",
+        "flux2-klein-9b": "AbstractFramework/flux.2-klein-9b-8bit",  # 0.3.42; 0.3.36: the GGUF
+        "flux2-klein-base-4b": "AbstractFramework/flux.2-klein-base-4b-8bit",  # 0.3.42; 0.3.36: the GGUF
+        "flux2-klein-base-9b": "AbstractFramework/flux.2-klein-base-9b-8bit",  # 0.3.42; 0.3.36: the GGUF
         "flux4b": "leejet/FLUX.2-klein-4B-GGUF",
         "flux9b": "leejet/FLUX.2-klein-9B-GGUF",
         "fluxbase4b": "leejet/FLUX.2-klein-base-4B-GGUF",
@@ -488,6 +488,20 @@ CHANGED_ON_CUDA_IN_0_3_41 = {
     "black-forest-labs/FLUX.2-klein-4B": ("leejet/FLUX.2-klein-4B-GGUF", "AbstractFramework/flux.2-klein-4b-8bit"),
     "z-image-turbo": ("unsloth/Z-Image-Turbo-GGUF", "AbstractFramework/z-image-turbo-8bit"),
     "Tongyi-MAI/Z-Image-Turbo": ("unsloth/Z-Image-Turbo-GGUF", "AbstractFramework/z-image-turbo-8bit"),
+}
+
+
+# 0.3.42: the 9B and Base packages are listed for the Diffusers backend on NVIDIA cards as the 4B was in
+# 0.3.41 (flux2_torch reads every size), so their names select our 8-bit packages there.
+CHANGED_ON_CUDA_IN_0_3_42 = {
+    name: ("leejet/FLUX.2-klein-" + size + "-GGUF", "AbstractFramework/flux.2-klein-" + size.lower() + "-8bit")
+    for name, size in (
+        ("flux2-klein-9b", "9B"), ("black-forest-labs/FLUX.2-klein-9B", "9B"),
+        ("flux2-klein-base-4b", "base-4B"), ("black-forest-labs/FLUX.2-klein-base-4B", "base-4B"),
+        ("FLUX.2-klein-base-4B", "base-4B"),
+        ("flux2-klein-base-9b", "base-9B"), ("black-forest-labs/FLUX.2-klein-base-9B", "base-9B"),
+        ("FLUX.2-klein-base-9B", "base-9B"),
+    )
 }
 
 

@@ -1,5 +1,6 @@
 import contextlib
 import os
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -213,6 +214,37 @@ class TestModelCache(unittest.TestCase):
                         require_weight_files=True,
                     )
                 )
+
+    def test_leftover_partial_blobs_do_not_hide_a_complete_indexed_snapshot(self):
+        """A download interrupted, then completed by a later run (the second attempt writes its own
+        partial file), leaves the first attempt's `.incomplete` blob behind. With the weight indexes
+        naming only shards that are present, the snapshot is complete and usable; with a shard
+        missing, the markers stand and it is not."""
+        from abstractvision.model_cache import hf_snapshot_is_usable, hf_snapshot_indexes_prove_completeness
+
+        with tempfile.TemporaryDirectory() as cache_td:
+            repo_dir = Path(cache_td) / "models--AbstractFramework--flux.2-klein-4b-8bit"
+            snap = repo_dir / "snapshots" / "abc123"
+            for part in ("transformer", "text_encoder", "vae"):
+                (snap / part).mkdir(parents=True, exist_ok=True)
+                (snap / part / "model.safetensors.index.json").write_text(
+                    json.dumps({"weight_map": {"a": "0.safetensors", "b": "1.safetensors"}}), encoding="utf-8")
+                (snap / part / "0.safetensors").write_bytes(b"x" * 8)
+                (snap / part / "1.safetensors").write_bytes(b"x" * 8)
+            (snap / "tokenizer").mkdir(parents=True, exist_ok=True)
+            (snap / "tokenizer" / "tokenizer.json").write_text("{}", encoding="utf-8")
+            (repo_dir / "blobs").mkdir(parents=True, exist_ok=True)
+            (repo_dir / "blobs" / "4e892c.b84cf6dc.incomplete").write_bytes(b"x" * 4)
+
+            self.assertTrue(hf_snapshot_indexes_prove_completeness(snap))
+            self.assertTrue(hf_snapshot_is_usable(snap, require_weight_files=True))
+
+            (snap / "transformer" / "1.safetensors").unlink()
+            self.assertFalse(hf_snapshot_indexes_prove_completeness(snap))
+            self.assertFalse(hf_snapshot_is_usable(snap, require_weight_files=True))
+
+            (snap / "transformer" / "1.safetensors").write_bytes(b"")
+            self.assertFalse(hf_snapshot_is_usable(snap, require_weight_files=True), "an empty shard is not a shard")
 
     def test_marks_lock_only_repo_as_incomplete(self):
         from abstractvision.model_cache import incomplete_hf_model_sources

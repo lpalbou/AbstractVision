@@ -2335,7 +2335,9 @@ def catalog_target_scope(
                 preferred.append(preset.target)
         return tuple(preferred)
     if raw_target in {"", "auto", "default"} and selected_engine == "diffusers":
-        return ("diffusers",) if _macos_gguf_disabled() else ("diffusers", "gguf")
+        # The official FP8 transformers (`engine="diffusers-component"`, target "fp8") are read by
+        # the Diffusers backend on every host, after the snapshots and the packages.
+        return ("diffusers", "fp8") if _macos_gguf_disabled() else ("diffusers", "gguf", "fp8")
     if raw_target in {"", "auto", "default"} and selected_engine is None:
         return local_catalog_targets()
     return (selected_target,)
@@ -2362,6 +2364,17 @@ def normalize_model_target(target: Optional[str]) -> str:
         "sdcpp": "gguf",
     }
     return aliases.get(value, value)
+
+
+def preset_engine_serves(preset_engine: str, selected_engine: Optional[str]) -> bool:
+    """Whether a preset of `preset_engine` is one the `selected_engine` reads. A Diffusers component
+    (an official FP8 transformer, `engine="diffusers-component"`) is read by the Diffusers backend,
+    which builds the pipeline from the component's upstream repository around it."""
+    if selected_engine is None:
+        return True
+    if preset_engine == selected_engine:
+        return True
+    return selected_engine == "diffusers" and preset_engine == "diffusers-component"
 
 
 def normalize_model_engine(engine: Optional[str]) -> Optional[str]:
@@ -2443,7 +2456,7 @@ def model_presets(
             continue  # a row limited to other host profiles does not exist on this host
         if preset.target not in selected_targets:
             continue
-        if selected_engine is not None and preset.engine != selected_engine:
+        if not preset_engine_serves(preset.engine, selected_engine):
             continue
         if not include_non_8bit and not _is_default_quantized_preset(preset):
             continue
@@ -2556,7 +2569,7 @@ def find_model_preset(
             for p in presets
             if is_package(p)
             and p.target in selected_targets
-            and (selected_engine is None or p.engine == selected_engine)
+            and preset_engine_serves(p.engine, selected_engine)
             and matches(p)
         ]
         if not always and not mlx_gen_matches:
@@ -2567,7 +2580,7 @@ def find_model_preset(
             if not _is_abstractframework_mlx_gen_preset(p)
             and not _is_abstractframework_diffusers_preset(p)
             and p.target in selected_targets
-            and (selected_engine is None or p.engine == selected_engine)
+            and preset_engine_serves(p.engine, selected_engine)
             and "/" in requested
             and requested == str(p.repo_id or "").strip().lower()
             and (bits is None or int(p.quantization_bits or 0) == int(bits))
@@ -2670,7 +2683,7 @@ def find_model_preset(
         p
         for p in presets
         if p.target in selected_targets
-        and (selected_engine is None or p.engine == selected_engine)
+        and preset_engine_serves(p.engine, selected_engine)
         and matches(p)
     ]
     if require_8bit and bits is None:
@@ -2684,7 +2697,7 @@ def find_model_preset(
     target_matches = [
         p
         for p in presets
-        if p.target in selected_targets and (selected_engine is None or p.engine == selected_engine) and matches(p)
+        if p.target in selected_targets and preset_engine_serves(p.engine, selected_engine) and matches(p)
     ]
 
     if raw_target in {"", "auto", "default"} and selected_engine is None and any_engine_matches:
@@ -2888,7 +2901,7 @@ def download_command(repo_id: str, *, engine: Optional[str] = None, base_model: 
     repo = str(repo_id).strip()
     wanted_engine = normalize_model_engine(engine) if engine else None
     in_catalog = [p for p in _all_presets() if p.repo_id == repo]
-    listed = [p for p in in_catalog if wanted_engine is None or p.engine == wanted_engine]
+    listed = [p for p in in_catalog if preset_engine_serves(p.engine, wanted_engine)]
     if in_catalog and not listed:
         engines = ", ".join(sorted({p.engine for p in in_catalog}))
         raise ValueError(f"The catalog lists {repo} for {engines}, not for {wanted_engine}.")
@@ -3442,6 +3455,7 @@ def plan_model_preset_download(
     if action != "import":
         parts.append(_package_part(preset, token=token, all_files=all_files))
     parts.extend(_bundle_parts(preset, token=token))
+    parts.extend(_component_parts(preset, token=token))
     if adapter_part is not None:
         parts.append(adapter_part)
     return DownloadPlan(
@@ -3468,6 +3482,52 @@ def _package_part(preset: VisionModelDownloadPreset, *, token: Optional[str], al
         license_name=license_name,
     )
     return DownloadPart("package", plan)
+
+
+# What the Diffusers backend reads from an FP8 component's upstream repository: the pipeline's
+# other parts (text encoder, VAE, tokenizer, scheduler, the index), never its 16-bit transformer
+# folder nor the root single-file checkpoint (17 GB for FLUX.2 [klein] 9B), which the component replaces.
+_UPSTREAM_COMPONENT_PATTERNS: Tuple[str, ...] = (
+    "model_index.json",
+    "*.json",
+    "*.jinja",
+    "*.md",
+    "*.txt",
+    "LICENSE*",
+    "scheduler/*",
+    "tokenizer/*",
+    "tokenizer_2/*",
+    "text_encoder/*",
+    "text_encoder_2/*",
+    "vae/*",
+)
+
+
+def upstream_component_patterns(preset: VisionModelDownloadPreset) -> Tuple[str, ...]:
+    """The files of `preset.upstream_repo_id` an FP8 component is loaded with (empty for other presets)."""
+    if str(preset.engine) != "diffusers-component" or not preset.upstream_repo_id:
+        return ()
+    return _UPSTREAM_COMPONENT_PATTERNS
+
+
+def _component_parts(preset: VisionModelDownloadPreset, *, token: Optional[str]) -> List[DownloadPart]:
+    """The upstream repository an FP8 component's pipeline is built from, without its transformer."""
+    patterns = upstream_component_patterns(preset)
+    if not patterns:
+        return []
+    repo_id = str(preset.upstream_repo_id).strip()
+    gated, license_name = _catalog_access(repo_id)
+    plan = _plan_hub_download(
+        repo_id,
+        cache_root=default_hf_cache_root(),
+        token=token,
+        allow_patterns=list(patterns),
+        ignore_patterns=None,
+        diffusers_trim=False,
+        gated=gated,
+        license_name=license_name,
+    )
+    return [DownloadPart("pipeline parts", plan, tuple(patterns))]
 
 
 def _sdcpp_bundle(preset: VisionModelDownloadPreset) -> Optional[_SdcppBundleSpec]:
