@@ -1765,7 +1765,10 @@ MLX-Gen's <a href="https://github.com/lpalbou/mlx-gen/blob/main/docs/wan-text-en
 <p>For MLX-Gen, <code>on_progress</code> receives an <code>abstractvision.VideoProgressEvent</code>.
 Image generation/editing/upscaling events carry <code>phase</code>, <code>step</code>, <code>total_steps</code>,
 and denoise-step <code>progress</code>. Wan video events add <code>frame</code>, <code>total_frames</code>, and
-<code>frame_progress</code>. The lower-level <code>backend.generate_image_with_progress(...)</code>,
+<code>frame_progress</code>. On the Diffusers backend an image request's events (since 0.3.43) and a
+video request's (since 0.3.41) are the same type with the request's <code>task</code>: <code>start</code> before
+the prompt is encoded, <code>denoise</code> after each step, <code>decode</code> when the last step is done; the
+backend's own video pipelines add their loads and <code>generated</code>. The lower-level <code>backend.generate_image_with_progress(...)</code>,
 <code>backend.edit_image_with_progress(...)</code>, <code>backend.upscale_image_with_progress(...)</code>,
 <code>backend.generate_video_with_progress(...)</code>, and
 <code>backend.image_to_video_with_progress(...)</code> methods keep the existing
