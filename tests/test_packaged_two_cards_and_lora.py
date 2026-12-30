@@ -249,6 +249,44 @@ class TinyModelTests(unittest.TestCase):
         self.assertEqual(pipe.card_order([2, "1", 2, None]), [2, 1])
         pipe.denoisers = [main]
 
+    def test_a_request_can_place_a_copy_on_its_preferred_card_when_it_fits(self):
+        import torch
+
+        pipe = self._pipeline(8)
+        main = pipe.denoisers[0]
+        built = []
+
+        def build(device, vae_device=None):
+            d = Denoiser(torch.device(device), object(), object())
+            built.append(str(device))
+            return d
+
+        room = {"cuda:1": 30 * 2**30}
+        with mock.patch.object(torch.cuda, "device_count", return_value=2), \
+                mock.patch.object(torch.cuda, "is_available", return_value=True), \
+                mock.patch.object(torch.cuda, "empty_cache"), \
+                mock.patch.object(torch.cuda, "device"), \
+                mock.patch.object(type(pipe), "_free", staticmethod(lambda card: room.get(str(card), 0))), \
+                mock.patch.object(pipe, "_build_denoiser", side_effect=build):
+            pipe._requested_device = torch.device("cuda")
+            pipe.denoisers = [Denoiser(torch.device("cuda", 0), object(), object())]
+            # No room on card 1: nothing is placed, the main card runs the image.
+            room["cuda:1"] = 2 * 2**30
+            self.assertEqual(pipe.place_copies([1, 0]), [0])
+            self.assertEqual(built, [])
+            self.assertEqual(pipe.pick_denoiser([1, 0]).device.index, 0)
+            # Room: the copy is placed once, then the preference is honoured.
+            room["cuda:1"] = 30 * 2**30
+            self.assertEqual(pipe.place_copies([1, 0]), [1, 0])
+            self.assertEqual(built, ["cuda:1"])
+            self.assertEqual(pipe.pick_denoiser([1, 0]).device.index, 1)
+            self.assertEqual(pipe.place_copies([1]), [1])
+            self.assertEqual(built, ["cuda:1"])                      # not placed twice
+            self.assertEqual(pipe.placement()["denoisers"], ["cuda:0", "cuda:1"])
+            self.assertEqual(pipe.place_copies([5]), [])             # not a card
+        pipe.denoisers = [main]
+        pipe._requested_device = torch.device("cpu")
+
     def test_a_decode_that_runs_out_of_memory_is_done_in_tiles_and_recorded(self):
         import torch
 
@@ -306,9 +344,12 @@ class TinyModelTests(unittest.TestCase):
         )
         self.addCleanup(backend.unload)
         self.assertIsNone(backend.placement())
-        asset = backend.generate_image(ImageGenerationRequest(
-            prompt="a red fox", width=64, height=48, steps=1, seed=3, extra={"cuda_cards": [1, 0], "parallel_images": False},
-        ))
+        with mock.patch.object(Flux2TorchPipeline, "place_copies", return_value=[]) as place:
+            asset = backend.generate_image(ImageGenerationRequest(
+                prompt="a red fox", width=64, height=48, steps=1, seed=3,
+                extra={"cuda_cards": [1, 0], "cuda_cards_place": True, "parallel_images": False},
+            ))
+        place.assert_called_once_with([1, 0])
         self.assertEqual(Image.open(io.BytesIO(asset.data)).size, (64, 48))
         placement = asset.metadata["placement"]
         self.assertEqual(placement["transformer"], "cpu")

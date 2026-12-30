@@ -91,8 +91,13 @@ says what happened: `placement.decode` is the card, `placement.decode_tiled` whe
 of preference; the image runs on the first that holds a transformer copy. The main card always
 does; a second card does when a batch was fanned out with `extra={"parallel_images": true}`
 (`generate_images`), which places a copy there when it fits beside the card's other tenants (a 4B
-transformer fits beside the text encoder on a 16 GB card, a 9B does not). A preference never loads
-or moves a copy. The metadata's `placement` block names the card of the steps (`transformer`),
+transformer fits beside the text encoder on a 16 GB card, a 9B does not), or when the request adds
+`"cuda_cards_place": true` (0.3.45): a preferred card without a copy gets one when it has the room
+(the copy, 3 GiB of activations and the 2 GiB reserve free), once, and single images then alternate
+between the cards as the host orders them, by temperature for one (measured with the 4B 8-bit
+package: the copy costs 1.8 s, the cards then hold 5.2 and 15.9 GiB (3.9 and 7.8 of them allocated to weights and embeddings, the rest the allocators' caches)). Without the room
+nothing is placed and the image runs on the main card. A preference alone never loads or moves a
+copy. The metadata's `placement` block names the card of the steps (`transformer`),
 of the prompt (`text_encoder`), of the autoencoder (`vae`), of the decode, and every card with a
 copy (`denoisers`); `HuggingFaceDiffusersVisionBackend.placement()` answers the same for the
 loaded pipeline without loading anything.

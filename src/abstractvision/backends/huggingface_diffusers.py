@@ -691,6 +691,7 @@ _INTERNAL_EXTRA_KEYS = {
     # Card choices for the pipelines of our own (`PackagedImagePipeline.pick_denoiser`,
     # `generate_many`): read here, never forwarded to a vendor pipeline.
     "cuda_cards",
+    "cuda_cards_place",
     "parallel_images",
     # LoRA plumbing: parsed and applied by AbstractVision, should not reach Diffusers pipelines.
     "loras",
@@ -956,7 +957,10 @@ def _own_pipeline_card_kwargs(pipe: Any, extra: Any) -> Dict[str, Any]:
     of our own takes; nothing for a vendor pipeline or without a preference."""
     if not _pipe_is_own(pipe) or not isinstance(extra, dict) or extra.get("cuda_cards") is None:
         return {}
-    return {"cuda_cards": extra.get("cuda_cards")}
+    out: Dict[str, Any] = {"cuda_cards": extra.get("cuda_cards")}
+    if extra.get("cuda_cards_place"):
+        out["cuda_cards_place"] = True
+    return out
 
 
 def _pipe_is_own(pipe: Any) -> bool:

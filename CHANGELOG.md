@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.3.44 - unreleased
+## 0.3.45 - unreleased
+
+### New
+
+- **A request can place a transformer copy on the card it prefers.** With
+  `extra={"cuda_cards": [1, 0], "cuda_cards_place": True}` a package image pipeline puts a copy
+  of its transformer (with an autoencoder) on a preferred card that holds none, when the card has
+  the room (the copy, 3 GiB of activations and the 2 GiB reserve free, its cache handed back
+  first), and runs the image there; the copy stays until a release or an unload, so single images
+  alternate between two cards as a host orders them (by temperature, for one): measured on two
+  GeForce RTX 5070 Ti with the FLUX.2 [klein] 4B 8-bit package, the copy costs 1.8 s once and
+  the cards then hold 5.2 and 15.9 GiB (3.9 and 7.8 of them allocated to weights and embeddings, the rest the allocators' caches). A card without the room is left alone and the image
+  runs on the main card, no error; the 9B does not fit beside the text encoder on a 16 GiB card.
+  `placement.denoisers` lists every card with a copy; `timings.copy_s` the last placement's cost.
+  The same seed gives the same image on either card (the initial noise is drawn on the processor):
+  an image alternated to the other card is the image the main card would have made.
+  0.3.44's `cuda_cards` alone never placed anything, so it could not move a one-copy pipeline.
+
+## 0.3.44 - 2026-12-30
 
 ### New
 
