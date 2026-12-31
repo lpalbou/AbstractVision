@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- **The MiniMax-H3 audio decode runs on ARM processors under torch 2.16.0.** torch 2.16.0's
+  bundled oneDNN generates invalid code for the long depthwise 1-D convolutions of the audio
+  autoencoder's anti-aliasing filters on ARM (`illegal immediate parameter (range error)`, or
+  `Xbyak::Error`), so a MiniMax-H3 clip on the Diffusers backend crashed in the decode on Apple
+  silicon. The decode now runs with oneDNN off on ARM processors — torch's native path, which
+  computes the same convolutions correctly — leaving CUDA (cuDNN without TF32, as before) and
+  x86 processors exactly as they were. The troubleshooting page records the symptom and the
+  remedy for 0.3.45 and earlier (torch 2.15.0, or MLX-Gen, the recommended engine for MiniMax-H3
+  on Apple silicon).
 - **The download tests simulate Hub connection failures with the transport huggingface_hub itself
   uses.** The tests that stand in for an unreachable Hub raised the installed `httpx` package's
   errors, which huggingface_hub 2.x (whose transport is its own vendored httpx fork) never raises,
@@ -11,14 +20,6 @@
   every huggingface_hub line (requests in 0.x, httpx in 1.x, the vendored fork in 2.x). The tests
   now derive the transport's error types from `HfHubHTTPError`'s own bases, the way the
   classification does, and pass on huggingface_hub 1.x and 2.x alike.
-
-### Documentation
-
-- **Troubleshooting: MiniMax-H3 audio decode crashing on Apple silicon under torch 2.16.0.**
-  torch 2.16.0's bundled oneDNN generates invalid code for the long grouped 1-D convolutions the
-  audio autoencoder's anti-aliasing filters run on macOS ARM (`illegal immediate parameter (range
-  error)`, or `Xbyak::Error`); the page records the symptom and the remedy (torch 2.15.0, or
-  MLX-Gen, the recommended engine for MiniMax-H3 on Apple silicon).
 
 ## 0.3.45 - 2026-12-30
 

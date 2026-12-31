@@ -49,6 +49,31 @@ def _frames(output) -> np.ndarray:
     return np.stack([np.asarray(frame) for frame in output.frames]).astype(np.int16)
 
 
+@unittest.skipUnless(torch is not None, "needs torch")
+class TestExactConvolutions(unittest.TestCase):
+    """exact_float32_convolutions: cuDNN without TF32 on CUDA, oneDNN off on an ARM processor
+    (torch 2.16.0's oneDNN JIT miscompiles the audio autoencoder's long depthwise convolutions
+    there), and no change on any other processor."""
+
+    def test_an_arm_processor_runs_the_audio_autoencoder_without_onednn(self):
+        from unittest.mock import patch
+
+        with patch("platform.machine", return_value="arm64"):
+            context = h3.exact_float32_convolutions("cpu")
+        before = torch.backends.mkldnn.enabled
+        with context:
+            self.assertFalse(torch.backends.mkldnn.enabled)
+        self.assertEqual(torch.backends.mkldnn.enabled, before)
+
+    def test_an_x86_processor_is_left_as_it_is(self):
+        import contextlib
+        from unittest.mock import patch
+
+        for machine in ("x86_64", "AMD64"):
+            with patch("platform.machine", return_value=machine):
+                self.assertIsInstance(h3.exact_float32_convolutions("cpu"), contextlib.nullcontext)
+
+
 class TestPrompt(unittest.TestCase):
     def test_a_plain_description_becomes_the_first_section(self):
         self.assertEqual(h3.compose_prompt(" a fox "), "integrated_multimodal_description: a fox")
@@ -203,7 +228,14 @@ class TestOnTinySnapshot(unittest.TestCase):
             scheduler=reference["scheduler"],
             audio_scheduler=reference["audio_scheduler"],
         )
-        return pipeline
+
+        # The reference runs its audio decode in the same exact-convolutions context as the
+        # pipeline under test: torch 2.16.0's oneDNN crashes these convolutions on an ARM processor.
+        def run(**kwargs):
+            with h3.exact_float32_convolutions("cpu"):
+                return pipeline(**kwargs)
+
+        return run
 
     def _assert_same_clip(self, mine, released, places=6):
         video = np.asarray(released.values["videos"])

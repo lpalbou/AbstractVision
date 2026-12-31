@@ -697,13 +697,15 @@ stops during the audio decode with one of:
 
 ### Likely cause
 
-torch 2.16.0's bundled oneDNN generates invalid code for long grouped 1-D convolutions on macOS
-ARM. The audio autoencoder's anti-aliasing filters run exactly such convolutions on the processor,
-so the decode crashes inside torch. torch 2.15.0 runs them correctly.
+torch 2.16.0's bundled oneDNN generates invalid code for long grouped 1-D convolutions on ARM
+processors. The audio autoencoder's anti-aliasing filters run exactly such convolutions on the
+processor, so the decode crashes inside torch on AbstractVision 0.3.45 and earlier. Later
+releases run the audio decode with oneDNN off on ARM processors, where torch's native path
+computes the same convolutions correctly.
 
 ### Fix
 
-Install torch 2.15.0 until a torch release repairs the convolution:
+Upgrade AbstractVision. On 0.3.45 and earlier, install torch 2.15.0 instead:
 
 ```bash
 pip install "torch==2.15.0"
@@ -714,6 +716,11 @@ does not use torch for it.
 
 ### Verify
 
+This command shows whether the installed torch carries the defect (it prints a shape on a sound
+torch and raises the range error on an affected one):
+
 ```bash
 python -c "import torch, torch.nn.functional as F; print(F.conv1d(torch.randn(2,8,82811), torch.randn(8,1,12), stride=2, groups=8).shape)"
 ```
+
+On a current AbstractVision, a MiniMax-H3 run completes even where that command raises.

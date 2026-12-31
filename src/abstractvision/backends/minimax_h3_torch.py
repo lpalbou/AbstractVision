@@ -1261,19 +1261,26 @@ def attention_kernels(device: Any) -> Any:
 
 
 def exact_float32_convolutions(device: Any) -> Any:
-    """Float32 convolutions without TF32, for the audio autoencoder.
+    """Exact convolutions for the audio autoencoder, on the devices that need telling.
 
     cuDNN runs float32 convolutions in TF32 unless told otherwise, and the decoder's seven
     alias-free upsampling stages amplify that rounding: measured on the released weights, the
     decode is 1e-3 away from the float32 result with TF32 and 2.5e-6 without, for 35 ms more.
+    On an ARM processor, oneDNN's JIT in torch 2.16.0 miscompiles the autoencoder's long
+    depthwise 1-D convolutions ("illegal immediate parameter (range error)"), so oneDNN is off
+    there and the convolutions run on the native path they ran on through torch 2.15.
     """
     import contextlib
+    import platform
 
     import torch
 
-    if torch.device(device).type != "cuda":
-        return contextlib.nullcontext()
-    return torch.backends.cudnn.flags(enabled=True, allow_tf32=False)
+    kind = torch.device(device).type
+    if kind == "cuda":
+        return torch.backends.cudnn.flags(enabled=True, allow_tf32=False)
+    if kind == "cpu" and platform.machine().lower() in ("arm64", "aarch64"):
+        return torch.backends.mkldnn.flags(enabled=False)
+    return contextlib.nullcontext()
 
 
 # Tiles per call of the decoder. A tile costs 154 ms of card time at any batch size and about

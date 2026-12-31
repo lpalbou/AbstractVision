@@ -5530,13 +5530,15 @@ stops during the audio decode with one of:
 
 ### Likely cause
 
-torch 2.16.0's bundled oneDNN generates invalid code for long grouped 1-D convolutions on macOS
-ARM. The audio autoencoder's anti-aliasing filters run exactly such convolutions on the processor,
-so the decode crashes inside torch. torch 2.15.0 runs them correctly.
+torch 2.16.0's bundled oneDNN generates invalid code for long grouped 1-D convolutions on ARM
+processors. The audio autoencoder's anti-aliasing filters run exactly such convolutions on the
+processor, so the decode crashes inside torch on AbstractVision 0.3.45 and earlier. Later
+releases run the audio decode with oneDNN off on ARM processors, where torch's native path
+computes the same convolutions correctly.
 
 ### Fix
 
-Install torch 2.15.0 until a torch release repairs the convolution:
+Upgrade AbstractVision. On 0.3.45 and earlier, install torch 2.15.0 instead:
 
 ```bash
 pip install "torch==2.15.0"
@@ -5547,9 +5549,14 @@ does not use torch for it.
 
 ### Verify
 
+This command shows whether the installed torch carries the defect (it prints a shape on a sound
+torch and raises the range error on an affected one):
+
 ```bash
 python -c "import torch, torch.nn.functional as F; print(F.conv1d(torch.randn(2,8,82811), torch.randn(8,1,12), stride=2, groups=8).shape)"
 ```
+
+On a current AbstractVision, a MiniMax-H3 run completes even where that command raises.
 --- >8 --- END FILE: docs/troubleshooting.md --- >8 ---
 
 --- 8< --- FILE: docs/reference/backends.md --- 8< ---
@@ -7985,6 +7992,15 @@ Thanks to everyone who reports issues, suggests improvements, and contributes fi
 
 ### Fixed
 
+- **The MiniMax-H3 audio decode runs on ARM processors under torch 2.16.0.** torch 2.16.0's
+  bundled oneDNN generates invalid code for the long depthwise 1-D convolutions of the audio
+  autoencoder's anti-aliasing filters on ARM (`illegal immediate parameter (range error)`, or
+  `Xbyak::Error`), so a MiniMax-H3 clip on the Diffusers backend crashed in the decode on Apple
+  silicon. The decode now runs with oneDNN off on ARM processors — torch's native path, which
+  computes the same convolutions correctly — leaving CUDA (cuDNN without TF32, as before) and
+  x86 processors exactly as they were. The troubleshooting page records the symptom and the
+  remedy for 0.3.45 and earlier (torch 2.15.0, or MLX-Gen, the recommended engine for MiniMax-H3
+  on Apple silicon).
 - **The download tests simulate Hub connection failures with the transport huggingface_hub itself
   uses.** The tests that stand in for an unreachable Hub raised the installed `httpx` package's
   errors, which huggingface_hub 2.x (whose transport is its own vendored httpx fork) never raises,
@@ -7992,14 +8008,6 @@ Thanks to everyone who reports issues, suggests improvements, and contributes fi
   every huggingface_hub line (requests in 0.x, httpx in 1.x, the vendored fork in 2.x). The tests
   now derive the transport's error types from `HfHubHTTPError`'s own bases, the way the
   classification does, and pass on huggingface_hub 1.x and 2.x alike.
-
-### Documentation
-
-- **Troubleshooting: MiniMax-H3 audio decode crashing on Apple silicon under torch 2.16.0.**
-  torch 2.16.0's bundled oneDNN generates invalid code for the long grouped 1-D convolutions the
-  audio autoencoder's anti-aliasing filters run on macOS ARM (`illegal immediate parameter (range
-  error)`, or `Xbyak::Error`); the page records the symptom and the remedy (torch 2.15.0, or
-  MLX-Gen, the recommended engine for MiniMax-H3 on Apple silicon).
 
 ## 0.3.45 - 2026-12-30
 
