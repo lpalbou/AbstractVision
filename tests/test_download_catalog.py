@@ -38,6 +38,18 @@ except ImportError:  # the base CI job installs no optional dependency
 # The fake Hub stands in for huggingface_hub's functions, so the module itself must be importable.
 _needs_hub = unittest.skipUnless(_HUB, "huggingface_hub is not installed")
 
+
+def _hub_transport_errors():
+    """The connection errors huggingface_hub itself raises: those of the transport library its
+    HfHubHTTPError derives from (requests in 0.x, httpx in 1.x, its vendored httpx fork in 2.x),
+    found the way the classification finds them, from the error's own bases."""
+    from huggingface_hub.utils import HfHubHTTPError
+
+    base = next(b for b in HfHubHTTPError.__bases__ if b is not OSError)
+    transport = importlib.import_module(base.__module__)
+    connect_error = getattr(transport, "ConnectError", None) or transport.ConnectionError
+    return connect_error, transport.ConnectTimeout
+
 # AbstractFramework/minimax-h3-8bit as the Hub lists it (sizes rounded; the names are the real ones).
 H3_8BIT_FILES = {
     ".gitattributes": 1519,
@@ -977,18 +989,18 @@ class TestDownloadDecidesFromThePlan(unittest.TestCase):
         self.assertEqual(after["cache"], "cached")
 
     def test_without_the_listing_a_cached_snapshot_is_reported_as_it_is(self):
-        import httpx
+        connect_error, _ = _hub_transport_errors()
 
         repo = "AbstractFramework/minimax-h3-8bit"
         hub = _FakeHub(H3_8BIT_FILES)
         with _Env(hub) as env:
             env.cached(repo, list(H3_8BIT_FILES))
-            hub.listing_error = httpx.ConnectError("[Errno 8] nodename nor servname provided")
+            hub.listing_error = connect_error("[Errno 8] nodename nor servname provided")
             rc, out = _run_cli(["download", repo])
         self.assertEqual(rc, 0)
         self.assertIn(
             "hub: no usable listing of AbstractFramework/minimax-h3-8bit: the Hugging Face Hub could not be reached "
-            "at https://huggingface.co (ConnectError:",
+            f"at https://huggingface.co ({connect_error.__name__}:",
             out,
         )
         self.assertIn("it was not compared with the Hub, so it may lack files the package selects", out)
@@ -996,11 +1008,11 @@ class TestDownloadDecidesFromThePlan(unittest.TestCase):
         self.assertEqual(hub.downloads, [])
 
     def test_without_the_listing_an_incomplete_or_absent_snapshot_stops(self):
-        import httpx
+        connect_error, _ = _hub_transport_errors()
 
         repo = "AbstractFramework/minimax-h3-8bit"
         for cached in ([], ["model_index.json", "README.md"]):
-            hub = _FakeHub(H3_8BIT_FILES, listing_error=httpx.ConnectError("offline"))
+            hub = _FakeHub(H3_8BIT_FILES, listing_error=connect_error("offline"))
             with _Env(hub) as env:
                 env.cached(repo, cached)
                 with self.assertRaises(SystemExit) as ctx:
@@ -1044,10 +1056,10 @@ class TestHubUnreachableByType(unittest.TestCase):
         self.assertIn("some-org/some-model has no revision 'nope' on the Hugging Face Hub", reason)
         self.assertNotIn("try again later", reason)
 
-    def test_standard_library_errors_and_the_installed_transport(self):
-        import httpx
+    def test_standard_library_errors_and_the_transport_huggingface_hub_uses(self):
+        _, connect_timeout = _hub_transport_errors()
 
-        for exc in (ConnectionResetError("reset"), TimeoutError("timed out"), httpx.ConnectTimeout("slow")):
+        for exc in (ConnectionResetError("reset"), TimeoutError("timed out"), connect_timeout("slow")):
             self.assertIn("could not be reached", self._reason(exc), type(exc).__name__)
         self.assertNotIn("could not be reached", self._reason(ValueError("not a network error")))
 
@@ -1141,14 +1153,14 @@ class TestGenerationWithAllowDownloadOffline(unittest.TestCase):
         self.assertEqual((hub.listings, hub.downloads), (0, []))  # no Hub request of any kind
 
     def test_offline_with_nothing_cached_says_why_nothing_was_downloaded(self):
-        import httpx
         from huggingface_hub.utils import OfflineModeIsEnabled
 
         from abstractvision.errors import OptionalDependencyMissingError
 
+        connect_error, _ = _hub_transport_errors()
         for error, expected in (
             (OfflineModeIsEnabled("offline"), "offline mode is on (HF_HUB_OFFLINE), so the Hugging Face Hub was not contacted"),
-            (httpx.ConnectError("[Errno 8] nodename nor servname provided"), "the Hugging Face Hub could not be reached at https://huggingface.co"),
+            (connect_error("[Errno 8] nodename nor servname provided"), "the Hugging Face Hub could not be reached at https://huggingface.co"),
         ):
             hub = _FakeHub(self.FILES, listing_error=error)
             with _Env(hub) as env:

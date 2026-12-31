@@ -63,7 +63,7 @@ Agent quickstart (choose the path that matches your goal):
 - **Need local Diffusers**: install `abstractvision[diffusers]`, set `ABSTRACTVISION_BACKEND=diffusers`, pre-download `runwayml/stable-diffusion-v1-5`, or set `ABSTRACTVISION_DIFFUSERS_ALLOW_DOWNLOAD=1`.
 - **Need local MLX-Gen**: install `abstractvision[mlx-gen]`. MLX-Gen is validated on Apple Silicon; the extra also installs on Linux, where it is not validated yet, and the NVIDIA/Linux `gpu` / `all-gpu` profiles do not include it. Choose exact published model ids such as `AbstractFramework/qwen-image-2512-4bit` for `t2i`, `AbstractFramework/qwen-image-edit-2511-4bit` or `briaai/Fibo-Edit` for `i2i`, `AbstractFramework/seedvr2-3b-8bit` / `AbstractFramework/seedvr2-7b-8bit` for SeedVR2 `upscale`, and `AbstractFramework/wan2.2-t2v-a14b-diffusers-8bit` / `AbstractFramework/wan2.2-i2v-a14b-diffusers-8bit` for Wan A14B `t2v`/`i2v`; use typed `guidance_2` / CLI `--guidance-2` for the A14B second-stage guidance control, and `mask` for validated Qwen/FIBO/FLUX.2 klein/Z-Image Turbo masked-edit routes (`control_image` / `--control-image` runs on `AbstractFramework/qwen-image-8bit` only); pre-download with `abstractvision download ... --provider mlx-gen`. An id that names a precision (`-8bit`, `-4bit`, `-bf16`, as in `minimax-h3-bf16`) runs exactly that package: not cached, it is refused (or downloaded where downloads are allowed), never replaced by another cached package or the source of the same model.
 - **Need video on an NVIDIA card**: read `docs/video-on-nvidia.md` (MiniMax-H3 with its soundtrack and Wan 2.2 through `--provider diffusers`, from the `AbstractFramework/minimax-h3-8bit` and `AbstractFramework/wan2.2-...-diffusers-8bit` packages; one 16 GB card runs MiniMax-H3 and two cards work on the same clip at once, nearly halving its time with a bit-identical result; measured clip times on one card, two cards and Apple silicon).
-- **Need images on an NVIDIA card from 8-bit packages**: read `docs/images-on-nvidia.md` (FLUX.2 [klein] 4B, Z-Image Turbo, ERNIE-Image Turbo and SeedVR2 image restoration through `--provider diffusers --model AbstractFramework/<package>-8bit`, the same packages MLX-Gen reads; measured seconds per image on one card and two).
+- **Need images on an NVIDIA card from 8-bit packages**: read `docs/images-on-nvidia.md` (FLUX.2 [klein] 4B, Z-Image Turbo, ERNIE-Image Turbo and SeedVR2 image restoration through `--provider diffusers --model AbstractFramework/<package>-8bit`, the same packages MLX-Gen reads; measured seconds per image on one card and two). The packages take LoRA adapters at every width (Diffusers, kohya, PEFT and ai-toolkit spellings), a request can prefer a card (`extra={"cuda_cards": [...]}`) and place a transformer copy there (`cuda_cards_place`), image runs report progress events, and Black Forest Labs' FP8 transformers load as single-file components inside the upstream pipelines.
 - **Need FLUX.3 Image Klein**: `black-forest-labs/flux-3-image-klein` (distilled: 16 steps, no guidance, no negative prompt) or `black-forest-labs/flux-3-image-klein-base` (50 steps, guidance 3.5); both gated (FLUX Kommunity License v1.0: accept it on the model page). On Apple Silicon run it through MLX-Gen (`mlx-gen>=0.41.1`), the distilled model from the gated AbstractFramework packages: `abstractvision download flux3-image-klein` fetches `AbstractFramework/flux-3-image-klein-8bit` (recommended), `--bits 4` / `--bits 16` or the id fetch `AbstractFramework/flux-3-image-klein-4bit` (a mixed-width package: 6-bit transformer, 4-bit text encoder) or `AbstractFramework/flux-3-image-klein-bf16`; run a package by its id (on MLX-Gen the key `flux3-image-klein` names several packages and is refused as ambiguous); the official repositories also run on MLX-Gen (`--quantize 8` at load) and are the Diffusers backend's source; elsewhere the Diffusers backend runs it on a PyTorch pipeline of AbstractVision's own, which needs `diffusers>=0.42.0` and `transformers>=4.57.0` (validated on Apple (MLX-Gen, and the torch route on MPS); the torch route has not been run on CUDA). Edits take up to 10 images. Both engines take plain LoRA adapters (`--lora`, `lora_adapters=[...]`); see `docs/getting-started.md#lora-adapters`. Write full scene captions, or use `t2i(..., enhance_prompt=True)` through the AbstractCore plugin; see `docs/getting-started.md#41-flux3-image-klein`.
 - **Need LoRA adapters**: prefer the shared typed contract `lora_adapters=[LoRAAdapterSpec(...)]` in Python and repeated `--lora` / `--lora-scale` / `--lora-target-role` flags in the CLI. Use provider/model discovery to inspect `supports_lora`, `lora_status`, `lora_target_roles`, and `lora_validation_profile` before long runs.
 
@@ -203,7 +203,7 @@ flowchart LR
 ## Status (current backend support)
 
 - Development status: **Alpha** (0.x). The public API is stable-by-design, but breaking changes may still happen and will be called out in `CHANGELOG.md`.
-- What's new in 0.3.41: local video on NVIDIA cards. The Diffusers backend runs MiniMax-H3 (video with a synchronized stereo soundtrack) and Wan 2.2 on PyTorch pipelines of AbstractVision's own, from the packages MLX-Gen reads on Apple silicon. One 16 GB card runs MiniMax-H3: a 960x544 clip of 124 frames with its soundtrack takes 138 s on a GeForce RTX 5070 Ti with the model loaded (887 to 1096 s on an Apple M5 Max through MLX-Gen). Two cards work on the same clip at once, every transformer block on both, and give the identical clip in 79 s (181 s at 1344x768, against 342 s on one card). Wan 2.2 runs one of the two guidance evaluations of a step on each card (T2V-A14B and I2V-A14B: 20.4 s per step on two cards, 40.4 s on one). The same backend runs FLUX.2 [klein] 4B (2.9 s per 1024x1024 image with the model loaded), Z-Image Turbo and ERNIE-Image Turbo and restores images with SeedVR2, from the AbstractFramework 8-bit packages, which a plain model name (`flux2-klein-4b`, `z-image-turbo`, `ernie-image-turbo`) selects on an NVIDIA host. See [Video on NVIDIA cards](docs/video-on-nvidia.md), [Image models on NVIDIA cards](docs/images-on-nvidia.md) and [CHANGELOG.md](CHANGELOG.md#0341---2026-12-17).
+- What's new in 0.3.45 (with 0.3.42–0.3.44): images on NVIDIA cards grow up. LoRA adapters attach to the AbstractFramework packages of FLUX.2 [klein], Z-Image and ERNIE-Image at every width, with the Diffusers, kohya, PEFT and ai-toolkit spellings. A request can prefer a card (`extra={"cuda_cards": [...]}`) and, with `cuda_cards_place`, put a copy of the transformer on a card with room, so single images alternate between two cards (measured on two GeForce RTX 5070 Ti: the copy costs 1.8 s once, the same seed gives the same image on either card); every image's metadata carries the placement beside the timings. Image runs on the Diffusers backend report their phases and steps as progress events, as the video pipelines do. Black Forest Labs' FP8 transformers (FLUX.2 [klein] 9B, Base, FLUX.1 dev) load as single-file components inside the upstream pipelines, and the FLUX.2 [klein] 9B and Base packages gain Diffusers rows on the cuda profile. See [Image models on NVIDIA cards](docs/images-on-nvidia.md) and [CHANGELOG.md](CHANGELOG.md#0345---2026-12-30).
 - Checked on Linux without a GPU, Linux with an NVIDIA card and Apple silicon; the measured generation times per model are in [docs/benchmark.md](docs/benchmark.md).
 - Built-in backends implement images (`text_to_image`, `image_to_image`) plus backend-dependent video (`text_to_video`, `image_to_video`).
 - Local MLX-Gen supports `text_to_image` for curated FLUX.2, FLUX.3 Image Klein, Qwen Image, Z-Image, ERNIE Image Turbo, FIBO, and Bonsai ternary and binary models; supports `image_to_image` for FLUX.2 klein/base, FLUX.3 Image Klein, base Qwen Image, Z-Image, Qwen Image Edit, ERNIE Image Turbo, FIBO, and FIBO Edit models; supports Wan 2.2 TI2V plus task-specific Wan 2.2 A14B packages for local `text_to_video` and first-frame `image_to_video`, and `video_to_video` on Wan 2.2 T2V-A14B and Wan 2.1 VACE 1.3B; supports SeedVR2 video restoration (`video_upscale`, see [docs/api.md](docs/api.md#video-restoration-video_upscale)); and supports MiniMax-H3, video with a synchronized stereo soundtrack (`text_to_video` and first-frame `image_to_video`, with `soundscape` / `music`), from the gated `AbstractFramework/minimax-h3-*` packages. See [docs/api.md](docs/api.md#video-with-sound-minimax-h3).
@@ -3136,10 +3136,64 @@ shorten an image. With two cards the text encoder and the autoencoder sit on the
 transformer on the first: nothing is loaded or released between images, loading is shorter, and no
 card holds more than 11.4 GiB, where one card alone comes within 2 GiB of its limit.
 
+**The decode on a second card (0.3.44).** The decode is the largest allocation of an image, in
+float32, and on two cards it runs on the text encoder's card. Before every decode that card
+hands back the blocks its allocator cached (the text encoder's forward and the previous decode
+cache other sizes, and a second run otherwise finds the room cut into fragments no block fits:
+measured with the 9B 8-bit package at 1536x2048, the first image decoded and the second ran out
+with 1 GiB free at device level). A decode that still runs out is done again in tiles on the same
+card (4.3 s against 2.2 s in one piece at that size), and after a second failure on another card
+with room; when the autoencoder's card is short of the decode's room from the start and another
+card has it, the decode goes there directly on a copy of the autoencoder. The image's metadata
+says what happened: `placement.decode` is the card, `placement.decode_tiled` whether it tiled.
+
+**Which card, per request (0.3.44).** `extra={"cuda_cards": [1, 0]}` lists CUDA indices in order
+of preference; the image runs on the first that holds a transformer copy. The main card always
+does; a second card does when a batch was fanned out with `extra={"parallel_images": true}`
+(`generate_images`), which places a copy there when it fits beside the card's other tenants (a 4B
+transformer fits beside the text encoder on a 16 GB card, a 9B does not), or when the request adds
+`"cuda_cards_place": true` (0.3.45): a preferred card without a copy gets one when it has the room
+(the copy, 3 GiB of activations and the 2 GiB reserve free), once, and single images then alternate
+between the cards as the host orders them, by temperature for one (measured with the 4B 8-bit
+package: the copy costs 1.8 s, the cards then hold 5.2 and 15.9 GiB (3.9 and 7.8 of them allocated to weights and embeddings, the rest the allocators' caches)). Without the room
+nothing is placed and the image runs on the main card. A preference alone never loads or moves a
+copy. The metadata's `placement` block names the card of the steps (`transformer`),
+of the prompt (`text_encoder`), of the autoencoder (`vae`), of the decode, and every card with a
+copy (`denoisers`); `HuggingFaceDiffusersVisionBackend.placement()` answers the same for the
+loaded pipeline without loading anything.
+
+**Not on Windows: PyTorch's expandable segments.** `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+is PyTorch's answer to allocator fragmentation on Linux; on a Windows WDDM driver (torch
+2.14.1+cu130, two GeForce RTX 5070 Ti) it fails the first decode with "CUDA driver error: device
+not ready" and the process with an allocator assertion afterwards. Leave the allocator at its
+default there.
+
+**LoRA adapters on the packages (0.3.44).** The FLUX.2 [klein], Z-Image and ERNIE-Image packages
+take `lora_adapters` at every width, 8-bit and 4-bit included: a packed layer rebuilds its weight
+for the length of a call and adds the adapter's low-rank deltas then, the dense layers a package
+stores whole do the same, and nothing stored changes. Files in the Diffusers spelling are read as
+they are, FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' own converters. An
+adapter costs a read of its file when the set changes and nothing per step (measured on the 4B
+8-bit package at 1024x1024: 3.4 s an image with an adapter, 3.3 without); the same set again is
+no work, an empty set takes it off, and the set follows a release and a second card's copy.
+
 ## Limits
 
-- **FLUX.2 [klein] 9B** packages are gated on Hugging Face. The pipeline carries the 9B dimensions;
-  the timings on this page are from the 4B package.
+- **FLUX.2 [klein] 9B** packages are gated on Hugging Face. Since 0.3.42 the 9B and Base packages
+  (`AbstractFramework/flux.2-klein-9b-8bit`, `-base-4b-8bit`, `-base-9b-8bit` and their `-4bit`
+  ones) are listed for the Diffusers engine on NVIDIA cards as the 4B ones are, read by the same
+  pipeline; the timings on this page are from the 4B package.
+- **The publisher's FP8 transformers.** Where Black Forest Labs release an FP8 transformer beside a
+  16-bit snapshot (`black-forest-labs/FLUX.2-klein-9b-fp8`, `FLUX.2-klein-9b-kv-fp8`,
+  `FLUX.2-klein-base-4b-fp8`, `FLUX.2-klein-base-9b-fp8`, `FLUX.1-dev-FP8`), the Diffusers backend
+  loads it: `abstractvision download black-forest-labs/FLUX.2-klein-9b-fp8` fetches the single
+  FP8 file and the snapshot's text encoder, VAE, tokenizer and scheduler (never its 16-bit
+  transformer, 17 GB for the 9B), and a run with that repository as the model id builds the
+  snapshot's pipeline around the transformer read from the single file against the snapshot's
+  transformer config, with the weights kept in FP8 storage and computed in bfloat16 (Diffusers'
+  layerwise casting), so the 9B transformer costs 8.8 GB instead of 17. The model name
+  (`flux2-klein-9b`) selects our own 8-bit package; the FP8 repository id selects the component. These repositories are gated and the 9B ones carry the FLUX
+  Non-Commercial License. Not timed on this page yet.
 - **Widths.** The timings are from the 8-bit packages. The `-4bit` packages and the base (guided)
   FLUX.2 [klein] packages run the same code and were not timed.
 - **Edits.** FLUX.2 [klein] edits with an image and reference images, and with `image_strength`
@@ -3161,7 +3215,8 @@ card holds more than 11.4 GiB, where one card alone comes within 2 GiB of its li
 - **Seeds.** The package routes draw their initial noise on the processor, so a seed gives the same
   image on every card; the vendor pipelines draw it on the GPU, so one seed gives unrelated images
   on the two routes.
-- **LoRA adapters** are refused on these pipelines.
+- **LoRA adapters** attach to the FLUX.2 [klein], Z-Image and ERNIE-Image packages since 0.3.44
+  ([What two cards do](#what-two-cards-do)); SeedVR2 takes none.
 - **One 16 GB card** comes within 2 GiB of its limit with FLUX.2 [klein] 4B, Z-Image Turbo and
   ERNIE-Image Turbo at 1024x1024 and with SeedVR2 at 2048x2048; `memory_mode="low"` releases the text
   encoder after each new prompt.
@@ -3633,7 +3688,10 @@ MLX-Gen's [Wan prompt encoding](https://github.com/lpalbou/mlx-gen/blob/main/doc
 For MLX-Gen, `on_progress` receives an `abstractvision.VideoProgressEvent`.
 Image generation/editing/upscaling events carry `phase`, `step`, `total_steps`,
 and denoise-step `progress`. Wan video events add `frame`, `total_frames`, and
-`frame_progress`. The lower-level `backend.generate_image_with_progress(...)`,
+`frame_progress`. On the Diffusers backend an image request's events (since 0.3.43) and a
+video request's (since 0.3.41) are the same type with the request's `task`: `start` before
+the prompt is encoded, `denoise` after each step, `decode` when the last step is done; the
+backend's own video pipelines add their loads and `generated`. The lower-level `backend.generate_image_with_progress(...)`,
 `backend.edit_image_with_progress(...)`, `backend.upscale_image_with_progress(...)`,
 `backend.generate_video_with_progress(...)`, and
 `backend.image_to_video_with_progress(...)` methods keep the existing
@@ -3832,6 +3890,14 @@ edit = torch_vm.edit_image(
   distillation extract, LoKr or DoRA, the flat kohya layout, among others) raises
   `CapabilityNotSupportedError(field="lora_adapters")` with the reason. The layouts, how `scale` and alpha combine,
   and the cost of changing adapters: [Getting started](getting-started.md#lora-adapters).
+- On the Diffusers backend the AbstractFramework packages (FLUX.2 [klein] at every width, Z-Image, ERNIE-Image)
+  take `lora_adapters` too since 0.3.44: attached as low-rank deltas the packed layers add to their rebuilt
+  weights, never merged, so 8-bit and 4-bit packages take them as a 16-bit one does; the Diffusers spelling as
+  it is, FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' converters; LoKr and DoRA refused.
+  Two cards: `extra={"cuda_cards": [1, 0]}` prefers a card that holds a transformer copy, a batch with
+  `extra={"parallel_images": True}` fans out one image per card when a copy fits, and each image's metadata
+  carries `placement` (the card of the steps, the prompt, the autoencoder and the decode, whether the decode
+  tiled) beside `timings`: [Images on NVIDIA](images-on-nvidia.md#what-two-cards-do).
 - MLX-Gen takes load-time `quantize` and `memory_mode="low"`; the Diffusers pipeline lists `"default"` and `"low"`
   on CUDA (model CPU offload, one network on the GPU at a time): a request for `"lowest"` is refused before anything
   loads, and a process-wide `"lowest"` runs as `"low"`.
@@ -5450,6 +5516,40 @@ adapter.
 ### Verify
 
 - rerun the tool call and confirm the result contains `"$artifact"`
+
+## MiniMax-H3 on the Diffusers backend crashes in a convolution on Apple silicon
+
+### Symptom
+
+On a Mac with Apple silicon, a MiniMax-H3 run on the Diffusers backend (`--provider diffusers`)
+stops during the audio decode with one of:
+
+- `RuntimeError: illegal immediate parameter (range error)`
+- `bad err=15 in Xbyak::Error`, then
+  `RuntimeError: The associated promise has been destructed prior to the associated state becoming ready.`
+
+### Likely cause
+
+torch 2.16.0's bundled oneDNN generates invalid code for long grouped 1-D convolutions on macOS
+ARM. The audio autoencoder's anti-aliasing filters run exactly such convolutions on the processor,
+so the decode crashes inside torch. torch 2.15.0 runs them correctly.
+
+### Fix
+
+Install torch 2.15.0 until a torch release repairs the convolution:
+
+```bash
+pip install "torch==2.15.0"
+```
+
+On Apple silicon, MLX-Gen (`abstractvision[apple]`) is the recommended engine for MiniMax-H3 and
+does not use torch for it.
+
+### Verify
+
+```bash
+python -c "import torch, torch.nn.functional as F; print(F.conv1d(torch.randn(2,8,82811), torch.randn(8,1,12), stride=2, groups=8).shape)"
+```
 --- >8 --- END FILE: docs/troubleshooting.md --- >8 ---
 
 --- 8< --- FILE: docs/reference/backends.md --- 8< ---
@@ -7881,6 +7981,138 @@ Thanks to everyone who reports issues, suggests improvements, and contributes fi
 --- 8< --- FILE: CHANGELOG.md --- 8< ---
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The download tests simulate Hub connection failures with the transport huggingface_hub itself
+  uses.** The tests that stand in for an unreachable Hub raised the installed `httpx` package's
+  errors, which huggingface_hub 2.x (whose transport is its own vendored httpx fork) never raises,
+  so four tests failed under it while the library classified real connection failures correctly on
+  every huggingface_hub line (requests in 0.x, httpx in 1.x, the vendored fork in 2.x). The tests
+  now derive the transport's error types from `HfHubHTTPError`'s own bases, the way the
+  classification does, and pass on huggingface_hub 1.x and 2.x alike.
+
+### Documentation
+
+- **Troubleshooting: MiniMax-H3 audio decode crashing on Apple silicon under torch 2.16.0.**
+  torch 2.16.0's bundled oneDNN generates invalid code for the long grouped 1-D convolutions the
+  audio autoencoder's anti-aliasing filters run on macOS ARM (`illegal immediate parameter (range
+  error)`, or `Xbyak::Error`); the page records the symptom and the remedy (torch 2.15.0, or
+  MLX-Gen, the recommended engine for MiniMax-H3 on Apple silicon).
+
+## 0.3.45 - 2026-12-30
+
+### New
+
+- **A request can place a transformer copy on the card it prefers.** With
+  `extra={"cuda_cards": [1, 0], "cuda_cards_place": True}` a package image pipeline puts a copy
+  of its transformer (with an autoencoder) on a preferred card that holds none, when the card has
+  the room (the copy, 3 GiB of activations and the 2 GiB reserve free, its cache handed back
+  first), and runs the image there; the copy stays until a release or an unload, so single images
+  alternate between two cards as a host orders them (by temperature, for one): measured on two
+  GeForce RTX 5070 Ti with the FLUX.2 [klein] 4B 8-bit package, the copy costs 1.8 s once and
+  the cards then hold 5.2 and 15.9 GiB (3.9 and 7.8 of them allocated to weights and embeddings, the rest the allocators' caches). A card without the room is left alone and the image
+  runs on the main card, no error; the 9B does not fit beside the text encoder on a 16 GiB card.
+  `placement.denoisers` lists every card with a copy; `timings.copy_s` the last placement's cost.
+  The same seed gives the same image on either card (the initial noise is drawn on the processor):
+  an image alternated to the other card is the image the main card would have made.
+  0.3.44's `cuda_cards` alone never placed anything, so it could not move a one-copy pipeline.
+
+## 0.3.44 - 2026-12-30
+
+### New
+
+- **LoRA adapters on the packaged image pipelines.** The AbstractFramework packages of FLUX.2
+  [klein] (8-bit, 4-bit and 16-bit alike), Z-Image and ERNIE-Image take `lora_adapters` on the
+  Diffusers backend, where 0.3.43 refused them ("not supported yet"). A packed layer rebuilds
+  its weight for the length of a call and adds low-rank deltas then; the dense layers a package
+  stores whole gain the same hook (`packed_weights.DeltaLinear`), so an adapter is attached as
+  deltas and taken off by forgetting them: no stored weight changes, a scale per adapter,
+  another set between two images costs a read of the file, the set follows a release and a
+  second card's copy (`backends/packaged_lora.py`). Files in the Diffusers spelling are read
+  as they are; FLUX.2's kohya, PEFT and ai-toolkit spellings through Diffusers' own converters;
+  the alpha comes from the file (`.alpha` tensors or the PEFT metadata Diffusers writes). LoKr
+  and DoRA files, an adapter made for another model and one with other widths are refused
+  before any delta changes, with the reason. On the CPU miniature the 16-bit package with an
+  adapter gives the vendor pipeline's image with the same adapter through PEFT. Measured on a
+  GeForce RTX 5070 Ti with the FLUX.2 [klein] 4B 8-bit package at 1024x1024, 4 steps: a step
+  costs the same with an adapter (3.4 s an image against 3.3), and the plain image comes back
+  bit-identical after the adapter is taken off.
+- **A card preference per request on two cards.** `extra={"cuda_cards": [1, 0]}` (CUDA indices
+  in order of preference) runs the image on the first listed card that holds a transformer copy
+  (the main card always does, a second card does when `parallel_images` placed one); a card
+  holding none is skipped, an index that is not a card is ignored, and a preference never loads
+  or moves anything. `extra={"parallel_images": true}` on a batch (`generate_images`) fans its
+  images one per card when a copy fits. Vendor pipelines ignore both.
+- **The placement in every image's metadata, and `HuggingFaceDiffusersVisionBackend.placement()`.**
+  Beside `timings`, a package pipeline's asset carries `placement`: `transformer` (the card of
+  the image's steps), `text_encoder` and `text_resident`, `vae`, `decode` (the card the decode
+  ran on) and `decode_tiled`, `denoisers` (every card with a transformer copy), `cards`. The
+  backend's `placement()` answers the same for the loaded pipeline without loading anything.
+
+### Fixed
+
+- **A second large image no longer runs out of memory in the decode.** On two cards the
+  autoencoder sits beside the text encoder on the second card; the decode is the largest
+  allocation of an image, and a second run found that card's room cut into cached fragments no
+  block fit. Measured on two 16 GiB cards with the FLUX.2 [klein] 9B 8-bit package at 1536x2048:
+  the first image decoded, the second ran out with 1 GiB free at device level and the rest cached.
+  Now the autoencoder's card hands its cache back before every decode, a decode that still runs
+  out is done again in tiles on the same card (Diffusers' `enable_tiling`, blended overlaps; 4.3 s
+  against 2.2 s in one piece at that size, `decode_tiled` true in the placement), and after a
+  second failure on another card with room, on a copy of the autoencoder; when the autoencoder's
+  card is short of the decode's room from the start and another card has it, the decode goes
+  there directly. An image is no longer lost after its steps.
+- **An adapter on a CPU-offloaded vendor pipeline stays on.** `_apply_loras` fused the adapter
+  into the module weights and dropped it; under sequential or model CPU offload the forward uses
+  the copies accelerate's hooks bring to the card, which the fuse never reached, so the adapter
+  changed nothing. The adapter modules now stay attached and active under offload (fused only
+  when the pipeline is on the card).
+- **PyTorch's expandable-segments allocator is not for Windows.** Measured with torch 2.14.1+cu130
+  on a WDDM driver: `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` fails the first decode with
+  "CUDA driver error: device not ready" and the process with an allocator assertion afterwards.
+  The NVIDIA images page says so; hosts should not set it there.
+
+## 0.3.43 - 2026-12-30
+
+### Fixed
+
+- **An image run on the Diffusers backend reports its phases and steps.** Event callbacks
+  (`on_progress` and its aliases in a request's `extra`) heard nothing from an image request on
+  this backend: a host saw the model load and then the finished image, with the prompt encoding,
+  every denoising step and the decode unreported (video requests reported them since 0.3.41).
+  `generate_image` and `edit_image` now deliver what the video pipelines deliver, as
+  `VideoProgressEvent`s with the request's task: `start` before the prompt is encoded, `denoise`
+  after each step with `step` and `total_steps`, `decode` when the last step is done. Step
+  callbacks (`generate_image_with_progress`, `_step_progress_callback` in `extra`) hear the steps
+  as before, now also when an event callback is given. Measured on a GeForce RTX 5070 Ti with
+  `AbstractFramework/flux.2-klein-4b-8bit` at 1024x1024, 4 steps: the model loaded, an image takes
+  3.3 s, of which the steps are 1.6 s; a host that imports this package's stack ahead of its first
+  run (torch, diffusers with peft, transformers: 18 s on Windows) pays the weights and the steps
+  only.
+
+## 0.3.42 - 2026-12-30
+
+### New
+
+- **The publisher's FP8 transformers on the Diffusers backend.** The catalog listed Black Forest
+  Labs' FP8 side artifacts (`black-forest-labs/FLUX.2-klein-9b-fp8` and the 9B KV, Base 4B, Base
+  9B and FLUX.1 dev ones) as Diffusers components the Diffusers engine could neither select nor
+  load. Now the Diffusers engine selects them by their repository id (`abstractvision download
+  <repo>`), their download brings the
+  upstream snapshot's text encoder, VAE, tokenizer and scheduler without its 16-bit transformer,
+  and the backend loads the transformer from the single FP8 file with the upstream transformer's
+  class against the upstream config, kept in FP8 storage and computed in the pipeline's dtype
+  (Diffusers' layerwise casting), inside the upstream pipeline. An upstream snapshot id never
+  selects its FP8 component. `model_downloads.preset_engine_serves` and
+  `upstream_component_patterns` are the two new names hosts read.
+- **The FLUX.2 [klein] 9B and Base packages on NVIDIA cards.** `AbstractFramework/flux.2-klein-9b-8bit`,
+  `-9b-4bit`, `-base-4b-8bit`, `-base-4b-4bit`, `-base-9b-8bit` and `-base-9b-4bit` are listed for
+  the Diffusers engine on the `cuda` profile as the 4B packages were in 0.3.41: `flux2_torch` reads
+  every size from the same files. A model name selects the 8-bit package there (0.3.41: the GGUF for
+  stable-diffusion.cpp); the GGUF stays reachable by its own name. The 9B packages are gated.
+
 ## 0.3.41 - 2026-12-17
 
 This release brings local video generation to NVIDIA cards. The Diffusers backend runs MiniMax-H3 (video with a
@@ -9602,6 +9834,8 @@ dev = [
   "protobuf>=3.20.0",
   "einops>=0.7.0",
   "peft>=0.10.0",
+  "imageio-ffmpeg>=0.5.1",
+  "ftfy>=6.0",
   "mkdocs>=1.5.0",
   "mkdocs-material>=9.0.0",
   "build>=1.0.0",

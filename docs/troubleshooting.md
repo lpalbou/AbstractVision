@@ -683,3 +683,37 @@ adapter.
 ### Verify
 
 - rerun the tool call and confirm the result contains `"$artifact"`
+
+## MiniMax-H3 on the Diffusers backend crashes in a convolution on Apple silicon
+
+### Symptom
+
+On a Mac with Apple silicon, a MiniMax-H3 run on the Diffusers backend (`--provider diffusers`)
+stops during the audio decode with one of:
+
+- `RuntimeError: illegal immediate parameter (range error)`
+- `bad err=15 in Xbyak::Error`, then
+  `RuntimeError: The associated promise has been destructed prior to the associated state becoming ready.`
+
+### Likely cause
+
+torch 2.16.0's bundled oneDNN generates invalid code for long grouped 1-D convolutions on macOS
+ARM. The audio autoencoder's anti-aliasing filters run exactly such convolutions on the processor,
+so the decode crashes inside torch. torch 2.15.0 runs them correctly.
+
+### Fix
+
+Install torch 2.15.0 until a torch release repairs the convolution:
+
+```bash
+pip install "torch==2.15.0"
+```
+
+On Apple silicon, MLX-Gen (`abstractvision[apple]`) is the recommended engine for MiniMax-H3 and
+does not use torch for it.
+
+### Verify
+
+```bash
+python -c "import torch, torch.nn.functional as F; print(F.conv1d(torch.randn(2,8,82811), torch.randn(8,1,12), stride=2, groups=8).shape)"
+```

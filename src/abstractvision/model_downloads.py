@@ -2980,7 +2980,8 @@ def _hub_unavailable_reason(
     huggingface_hub's own types decide: `OfflineModeIsEnabled`, then `HfHubHTTPError` (the Hub answered
     with an error status), then a request that got no answer: the standard library's `OSError` family
     (`ConnectionError`, `TimeoutError`) or any error of the base classes `HfHubHTTPError` derives from,
-    which are its transport library's own error base (httpx's in huggingface_hub 1.x, requests' in 0.x)."""
+    which are its transport library's own error base (requests' in huggingface_hub 0.x, httpx's in 1.x,
+    its vendored httpx fork's in 2.x)."""
 
     status = _hub_refusal_status(exc)
     if status is not None:
